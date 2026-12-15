@@ -39,16 +39,19 @@ namespace REEngine
 				.OrderBy( p => p.Contains( ".patch_" ) )
 				.ThenBy( p => p, StringComparer.OrdinalIgnoreCase );
 			var shared = new Materials();
+			var names = new EntityNames();
 			var visible = new Dictionary<ulong, ModelLoader>();
-			int count = Register( context, chunks, "", shared, visible );
+			int count = Register( context, chunks, "", shared, visible, names );
 			foreach ( var path in dlc.OrderBy( p => p, StringComparer.OrdinalIgnoreCase ) )
-				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ), visible );
+				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ), visible, names );
+			EntityLoader.Register( context, visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
+				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path) ) );
 			IsMounted = count > 0;
 			return Task.CompletedTask;
 		}
 
 		int Register( MountContext context, IEnumerable<string> archives, string folder, Materials materials,
-			Dictionary<ulong, ModelLoader> visible )
+			Dictionary<ulong, ModelLoader> visible, EntityNames names )
 		{
 			var definitions = new Dictionary<ulong, byte[]>();
 			var models = new Dictionary<ulong, ModelLoader>();
@@ -67,6 +70,11 @@ namespace REEngine
 						try
 						{
 							var header = entry.Read( stream, 56 );
+							if ( EntityNames.Supported( header ) && entry.Length <= 4 * 1024 * 1024 )
+							{
+								names.Read( entry.Read( stream, (int)entry.Length ) );
+								continue;
+							}
 							if ( Materials.IsMdf( header ) && entry.Length <= 4 * 1024 * 1024 )
 							{
 								definitions[entry.Hash] = entry.Read( stream, (int)entry.Length );

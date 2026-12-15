@@ -4,7 +4,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Code/Pak.cs;../Code/Tex.cs;../Code/ReMesh.cs;../Code/Materials.cs" />
+    <Compile Include="../Code/*.cs" />
+    <Reference Include="Sandbox.Mounting" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Mounting.dll" />
     <Reference Include="Sandbox.Graphics" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Graphics.dll" />
     <Reference Include="Sandbox.Filesystem" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Filesystem.dll" />
     <Reference Include="Sandbox.Engine" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Engine.dll" />

@@ -67,6 +67,7 @@ class Probe
 	{
 		MeshChecks.Run();
 		MaterialChecks.Run();
+		EntityChecks.Run();
 		Fixture( false );
 		Fixture( true );
 		Console.WriteLine( "Fixtures passed" );

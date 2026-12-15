@@ -44,6 +44,18 @@ if ($LASTEXITCODE -eq 0) {
 
 On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a_mat_826e05a6a5964740.vmdl`. Names come from the first material label when available, followed by the archive hash. DLC uses separate folders. The spawn menu shows one model per archive path hash, preferring the base game. Repeated copies can supply missing textures and remain available through their original URLs and the editor Asset Browser. A texture example is `mount://re7/textures/7d/7d3c227d5468bb19.vtex`.
 
+## Interactive entities
+
+Enable the mount, open **Sandbox → Spawn menu → Entities**, then select the mounted game. The Models tab still spawns ordinary props. Try **Office Chair**, **Lamp**, and **Herb** in Entities.
+
+- Seats use Sandbox's chair component. Press Use to sit. Seat height and exit positions are estimated from the model bounds.
+- Lights use movable point lights, including flashlight models.
+- Health pickups use Sandbox's HealthPickup component when present. Try touching one while below full health. Food gives 10 HP, medicine and herbs 25, and first aid kits 50. Other game modes without this component get physics props.
+
+All profiles share the same discovery rules. The mount reads mesh references from compatible SCN and PFB resource tables, then falls back to material labels. It builds new Sandbox prefabs for recognized objects. Original scripts, scene layouts and NPC behavior are outside this implementation.
+
+The RE7 test registered 36 seats, 25 lights and 25 pickups, including installed DLC. All 86 reference mounted models. Synthetic archives passed registration across the ten profiles. Only RE7 was checked with real game data. Other archive or mesh versions may prevent discovery. In-game interactions and network play still need verification.
+
 ## Coverage
 
 - A Linux harness with the installed s&box assemblies, simulated Steam responses and real RE7 archives registered 2,481 base models, 4,243 DLC models and 35,517 textures. The spawn-menu flag check kept 3,616 unique model keys and hid 3,108 repeated listings. The geometry reader passed on every registered model. In-game spawning, rendering, physics and the Windows build still need verification.
