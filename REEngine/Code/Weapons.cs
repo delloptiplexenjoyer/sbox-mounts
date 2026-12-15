@@ -74,17 +74,15 @@ namespace REEngine
 			}
 		}
 
-		GameObject Template( GameObject root, string name, Vector3 offset, float extent, Vector3 center )
+		GameObject Template( GameObject root, Vector3 offset, float extent )
 		{
-			var template = new GameObject( root, false, name );
+			var template = new GameObject( root, false, "Held" );
 			var body = new GameObject( template, true, "Body" );
 			body.LocalPosition = offset;
 			// RE meshes face -X. Only turn the visual child, keeping camera space intact.
 			body.LocalRotation = Rotation.FromYaw( 180 );
 			var visual = template.Components.Create<ReHeldModel>();
 			visual.Renderer = body.Components.Create<SkinnedModelRenderer>();
-			if ( name == "View" ) visual.RigPath = modelPath;
-			visual.MeshCenter = center;
 			visual.Close = style == Style.Close;
 			var tip = new GameObject( template, true, "Effect" );
 			tip.LocalPosition = offset + Vector3.Forward * extent;
@@ -140,8 +138,8 @@ namespace REEngine
 				item.FlamePath = flamePath;
 				item.AcidPath = acidPath;
 				item.Configure();
-				item.ViewModelPrefab = Template( root, "View", new Vector3( 12 + size.x, -6, -5 ), size.x, mesh.Center );
-				item.WorldModelPrefab = Template( root, "Held", Vector3.Forward * (size.x * 0.45f), size.x, mesh.Center );
+				var offset = HandRig.Offset( modelPath, mesh.Center, Vector3.Forward * (size.x * 0.45f) );
+				item.WorldModelPrefab = Template( root, offset, size.x );
 			}
 			return prefab = builder.Create();
 		}
@@ -215,24 +213,11 @@ namespace REEngine
 		[Property] public bool Close { get; set; }
 		[Property] public PointLight Flash { get; set; }
 		float flashEnd;
-		[Property] public string RigPath { get; set; }
-		[Property] public Vector3 MeshCenter { get; set; }
-		HandRig rig;
-		bool initialized;
 		ReJointPlayback joint;
-
-		void PrepareHands()
-		{
-			if ( initialized ) return;
-			initialized = true;
-			rig = HandRig.Create( this );
-		}
 
 		internal void Play()
 		{
 			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
-			PrepareHands();
-			rig?.Play();
 			joint?.Begin( false );
 			flashEnd = Time.Now + 0.05f;
 			if ( Flash.IsValid() ) Flash.Enabled = true;
@@ -241,8 +226,6 @@ namespace REEngine
 		internal void Advance()
 		{
 			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
-			PrepareHands();
-			rig?.Advance();
 			joint?.Advance();
 			if ( Flash.IsValid() && Flash.Enabled && Time.Now >= flashEnd ) Flash.Enabled = false;
 		}
@@ -339,6 +322,12 @@ namespace REEngine
 			bool close = style == WeaponLoader.Style.Close;
 			bool burst = style == WeaponLoader.Style.Burst;
 			bool rapid = style == WeaponLoader.Style.Rapid;
+			HoldBone = "hold_r";
+			HoldType = close ? WeaponHolds.Melee : burst ? WeaponHolds.Shotgun :
+				rapid ? WeaponHolds.Smg : style == WeaponLoader.Style.Flame || style == WeaponLoader.Style.Cannon ?
+				WeaponHolds.Rifle : WeaponHolds.PistolTwoHanded;
+			HoldFallback = close ? WeaponHolds.Melee : WeaponHolds.Pistol;
+			Handedness = close ? WeaponHandedness.Right : WeaponHandedness.Both;
 			UsesAmmo = UsesClips = false;
 			bool flame = style == WeaponLoader.Style.Flame;
 			PrimaryAutomatic = rapid || flame;
@@ -356,6 +345,7 @@ namespace REEngine
 
 		protected override void OnRemoved( BaseInventoryComponent inventory )
 		{
+			RestorePlayer();
 			base.OnRemoved( inventory );
 			GetComponent<ModelRenderer>( true ).Enabled = true;
 			GetComponent<BoxCollider>( true ).Enabled = true;
@@ -366,37 +356,62 @@ namespace REEngine
 			// Rebuild the nested configuration on the live inventory clone.
 			Configure();
 			base.OnEquipped();
+			if ( !IsProxy && Owner.IsValid() && !player.IsValid() )
+			{
+				player = Owner;
+				hideBody = player.HideBodyInFirstPerson;
+				showArms = player.ShowArmsInFirstPerson;
+				usePose = player.UseFirstPersonAnimation;
+				player.HideBodyInFirstPerson = false;
+				player.ShowArmsInFirstPerson = true;
+				player.UseFirstPersonAnimation = true;
+			}
 			// The pickup is a separate visual and must not obstruct the player's trace.
 			GetComponent<ModelRenderer>( true ).Enabled = false;
 			GetComponent<BoxCollider>( true ).Enabled = false;
 		}
 
-		// Mounted components can be skipped by the ordinary update loop.
-		// Sample against absolute scene time so multiple callbacks never double the speed.
-		protected override void PlaceViewModel( CameraComponent camera, in CameraView view )
+		PlayerController player;
+		bool hideBody, showArms, usePose;
+
+		void RestorePlayer()
 		{
-			base.PlaceViewModel( camera, in view );
-			ViewModel?.GetComponent<ReHeldModel>()?.Advance();
+			if ( player.IsValid() )
+			{
+				player.HideBodyInFirstPerson = hideBody;
+				player.ShowArmsInFirstPerson = showArms;
+				player.UseFirstPersonAnimation = usePose;
+			}
+			player = null;
+		}
+
+		protected override void OnHolstered()
+		{
+			RestorePlayer();
+			base.OnHolstered();
+		}
+
+		protected override void OnDestroy()
+		{
+			RestorePlayer();
+			base.OnDestroy();
 		}
 
 		protected override void Think()
 		{
 			base.Think();
 			WorldModel?.GetComponent<ReHeldModel>()?.Advance();
-			ViewModel?.GetComponent<ReHeldModel>()?.Advance();
 		}
 
 		protected override void OnShootEffects( ShotEffect effect )
 		{
 			base.OnShootEffects( effect );
 			if ( effect.NoEvents ) return;
-			// The engine selects one presentation. Trigger both live clones, never the prefab templates.
-			ViewModel?.GetComponent<ReHeldModel>()?.Play();
 			WorldModel?.GetComponent<ReHeldModel>()?.Play();
 			if ( reported ) return;
 			reported = true;
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info(
-				$"RE Engine attack {DisplayName} pellets={Ballistics.Pellets} spread={CurrentSpread} view={ViewModel?.Name}" );
+				$"RE Engine attack {DisplayName} pellets={Ballistics.Pellets} spread={CurrentSpread} held={WorldModel?.Parent?.Name}" );
 		}
 	}
 

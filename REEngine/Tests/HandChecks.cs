@@ -21,12 +21,13 @@ static class HandChecks
 		var second = game.HandProfile( "wp1210_Handgun" ).Value;
 		Check( first.Clip == second.Clip && first.Pivot != second.Pivot );
 		Check( game.HandProfile( "unknown" ) == null );
-		Check( game.SupportOffset( "wp1010_Handgun" ) == Vector3.Zero && first.Pivot.z == 1.7f );
+		Check( first.Pivot.z == 1.7f );
 		var chris = game.HandProfile( "wp1330_ChrisShotgun" ).Value;
 		var machine = game.HandProfile( "wp1160_MachineGun" ).Value;
 		Check( chris.Clip == "ShotgunA" && machine.Clip == "MachineGun" );
 		Check( chris.Pivot.z < 0 && machine.Pivot.z < 0 );
-		Check( game.SupportOffset( "wp1330_ChrisShotgun" ) != game.SupportOffset( "wp1160_MachineGun" ) );
+		var fallback = new Vector3( 1, 0, 0 );
+		Check( HandRig.Offset( "missing", Vector3.Zero, fallback ) == fallback );
 		var center = new Vector3( 2, -3, 4 );
 		var offset = HandRig.GripOffset( center, first.Pivot );
 		Check( (offset + new Vector3( 2, -3, -4 ) - first.Pivot).Length < 0.0001f );
@@ -73,6 +74,9 @@ static class HandChecks
 			var expected = View( V.Transform( point, anchor ) - origin );
 			Check( (HandRig.Turn( motion ) * local + View( motion.Translation ) - expected).Length < 0.0001f );
 		}
+		HandRig.Register( "fixture", result, first.Pivot );
+		Check( HandRig.Offset( "fixture", center, fallback ) == fallback );
+		HandRig.Forget( "fixture" );
 		for ( int i = 0; i < 9300; i += 59 )
 			Check( HandClip.Read( data[..i], out _ ) == null );
 		Put( clip + 112, 61 | 65 << 16 );

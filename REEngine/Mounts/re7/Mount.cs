@@ -25,14 +25,6 @@ namespace REEngine
 			_ => null
 		};
 
-		// Model-space correction for the supporting palm, carried by the animated grip.
-		internal override Vector3 SupportOffset( string name ) => name?.ToLowerInvariant() switch
-		{
-			"wp1330_chrisshotgun" => new Vector3( -0.9f, -1, -1.9f ),
-			"wp1160_machinegun" => new Vector3( 0.5f, 0.4f, -0.7f ),
-			_ => Vector3.Zero
-		};
-
 		public override long? SteamAppId => 418370;
 	}
 }

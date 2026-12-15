@@ -10,7 +10,6 @@ namespace REEngine
 {
 	public abstract class ReMount : BaseGameMount
 	{
-		internal virtual Vector3 SupportOffset( string name ) => Vector3.Zero;
 		internal virtual (string Clip, Vector3 Pivot)? HandProfile( string name ) => null;
 		readonly List<string> rigPaths = new();
 		readonly List<string> jointPaths = new();
@@ -53,32 +52,12 @@ namespace REEngine
 			var candidates = visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
 				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ).ToArray();
 			EntityLoader.Register( context, candidates );
-			var right = candidates.FirstOrDefault( c => c.Item2 == "pl0010" );
-			var left = candidates.FirstOrDefault( c => c.Item2 == "pl0020" );
-			if ( right.Item2 != null && left.Item2 != null && visible.TryGetValue( right.Key, out var r ) &&
-				visible.TryGetValue( left.Key, out var l ) )
+			foreach ( var candidate in candidates )
 			{
-				foreach ( var candidate in candidates )
-				{
-					if ( HandProfile( candidate.Item2 ) is not { } profile ||
-						!handClips.TryGetValue( profile.Clip, out var clip ) ) continue;
-					HandRig.Register( candidate.Path, new HandRig.Source
-					{
-						Clip = clip,
-						Pivot = profile.Pivot,
-						SupportOffset = SupportOffset( candidate.Item2 ),
-						Build = side =>
-						{
-							var loader = side == "R" ? r : l;
-							var mesh = loader.ReadMesh();
-							var skin = new ReMesh.HandSkin( mesh, clip, side );
-							skin.Apply( clip.Poses[0], clip.Poses[0][clip.Anchor].Translation );
-							skin.Buffer = new Mesh();
-							return (skin, mesh.Build( loader.Resolve, BindColor, skin.Buffer ));
-						}
-					} );
-					rigPaths.Add( candidate.Path );
-				}
+				if ( HandProfile( candidate.Item2 ) is not { } profile ||
+					!handClips.TryGetValue( profile.Clip, out var clip ) ) continue;
+				HandRig.Register( candidate.Path, clip, profile.Pivot );
+				rigPaths.Add( candidate.Path );
 			}
 			var pieces = new Dictionary<ulong, (ReMotion, string, string)>();
 			foreach ( var candidate in candidates )

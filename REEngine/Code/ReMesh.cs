@@ -246,10 +246,10 @@ namespace REEngine
 			return true;
 		}
 
-		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind, Mesh dynamicMesh = null )
+		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind )
 		{
 			var fallback = Material.Load( "materials/dev/gray_75.vmat" );
-			var mesh = dynamicMesh ?? new Mesh();
+			var mesh = new Mesh();
 			mesh.CreateVertexBuffer<Vertex>( Vertices.Count, Vertices );
 			mesh.CreateIndexBuffer( Indices.Count, Indices );
 			foreach ( var part in Parts )
@@ -257,11 +257,6 @@ namespace REEngine
 				string path = resolve( part.Name, Names );
 				var material = path == null ? null : bind( path );
 				mesh.AddSubMesh( material ?? fallback, part.Start, part.Count );
-			}
-			if ( dynamicMesh != null )
-			{
-				mesh.Bounds = new BBox( Vector3.One * -64, Vector3.One * 64 );
-				return Model.Builder.AddMesh( mesh ).Create();
 			}
 			mesh.Bounds = new BBox( Min, Max );
 			var halfSize = Vector3.Max( Max, new Vector3( 0.25f ) );

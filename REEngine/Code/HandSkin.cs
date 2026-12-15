@@ -17,7 +17,6 @@ namespace REEngine
 			readonly int[] source, joints;
 			readonly M[] inverse, palette;
 			readonly Vertex[] rest;
-			internal Mesh Buffer;
 
 			internal HandSkin( ReMesh mesh, HandClip clip, string side )
 			{
@@ -122,7 +121,6 @@ namespace REEngine
 					v.Tangent = new Vector4( View( V.TransformNormal( Original( tan ), skin ) ).Normal, v.Tangent.w );
 					mesh.Vertices[i] = v;
 				}
-				Buffer?.SetVertexBufferData( mesh.Vertices, 0 );
 			}
 		}
 	}
