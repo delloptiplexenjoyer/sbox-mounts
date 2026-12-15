@@ -364,31 +364,20 @@ namespace REEngine
 		PlayerController player;
 		bool hideBody, showArms, usePose;
 
-		SkinnedModelRenderer arms;
-		bool both;
-
-		internal static Vector3 FirstPersonLift( Transform camera, Vector3 grip )
-		{
-			// One translation for both animated wrists. No horizontal pull or rotation
-			// lock. Fade the correction near vertical views where arm reach is limited.
-			var local = camera.ToLocal( new Transform( grip ) ).Position;
-			if ( local.x <= 0 ) return Vector3.Zero;
-			float horizontal = camera.Rotation.Forward.WithZ( 0 ).Length;
-			float lift = Math.Clamp( -6f - local.z, 0f, 7f ) * horizontal;
-			return camera.Rotation.Up * lift;
-		}
+		internal static bool UsePlayerPose( bool proxy, bool thirdPerson, bool externalCamera ) =>
+			!proxy && !thirdPerson && !externalCamera;
 
 		protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 		{
 			base.ModifyCamera( camera, ref view );
 			var owner = Owner;
-			if ( IsProxy || !owner.IsValid() || owner.ThirdPerson || camera.RenderExcludeTags.Has( "firstperson" ) )
+			if ( !owner.IsValid() || !UsePlayerPose( IsProxy, owner.ThirdPerson, camera.RenderExcludeTags.Has( "firstperson" ) ) )
 			{
 				RestorePlayer();
 				return;
 			}
 
-			if ( player != owner || (arms.IsValid() && arms != owner.Renderer) )
+			if ( player != owner )
 			{
 				RestorePlayer();
 				player = owner;
@@ -398,56 +387,13 @@ namespace REEngine
 			}
 			player.HideBodyInFirstPerson = false;
 			player.ShowArmsInFirstPerson = true;
-			// Render the same animated bones that hold the world model. The separate
-			// first-person preview graph can put the hands in a different pose.
-			player.UseFirstPersonAnimation = false;
-			view.ZNear = Math.Min( view.ZNear, 1f );
-
-			var renderer = player.Renderer;
-			bool twoHands = Handedness == WeaponHandedness.Both;
-			Transform left = default;
-			if ( !renderer.IsValid() || !renderer.Animation.IsValid ||
-				!renderer.TryGetBoneTransformAnimation( HoldBone, out var hold ) ||
-				!renderer.TryGetBoneTransformAnimation( "hand_R", out var right ) ||
-				(twoHands && !renderer.TryGetBoneTransformAnimation( "hand_L", out left )) )
-			{
-				ReleaseHands();
-				return;
-			}
-
-			var lift = FirstPersonLift( view.Transform, hold.Position );
-			arms = renderer;
-			both = twoHands;
-			right.Position += lift;
-			SetHand( "ik.hand_right", right );
-			if ( both )
-			{
-				left.Position += lift;
-				SetHand( "ik.hand_left", left );
-			}
-		}
-
-		void SetHand( string key, Transform target )
-		{
-			var parameters = arms.Animation.Parameters;
-			parameters.TrySet( key, arms.WorldTransform.ToLocal( target ) );
-			parameters.TrySet( key + ".enabled", true );
-		}
-
-		void ReleaseHands()
-		{
-			if ( arms.IsValid() && arms.Animation.IsValid )
-			{
-				arms.Animation.Parameters.TrySet( "ik.hand_right.enabled", false );
-				if ( both ) arms.Animation.Parameters.TrySet( "ik.hand_left.enabled", false );
-			}
-			arms = null;
-			both = false;
+			// Sandbox owns the first-person torso, wrist pose and camera clipping.
+			// Feed no previous frame's solved wrist positions back into the graph.
+			player.UseFirstPersonAnimation = true;
 		}
 
 		void RestorePlayer()
 		{
-			ReleaseHands();
 			if ( player.IsValid() )
 			{
 				player.HideBodyInFirstPerson = hideBody;
