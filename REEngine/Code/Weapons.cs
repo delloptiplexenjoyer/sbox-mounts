@@ -364,17 +364,18 @@ namespace REEngine
 		PlayerController player;
 		bool hideBody, showArms, usePose;
 
-		float equippedAt;
 		SkinnedModelRenderer arms;
-		Transform rightOffset, leftOffset;
 		bool both;
 
-		internal static Vector3 FirstPersonTarget( Vector3 hold )
+		internal static Vector3 FirstPersonLift( Transform camera, Vector3 grip )
 		{
-			// Lift the grip into the lower part of the view and keep the wrists
-			// clear of the camera. Never move the eye or change the aim ray.
-			return new Vector3( Math.Clamp( hold.x, 15, 21 ),
-				Math.Clamp( hold.y, -6, -2 ), Math.Clamp( hold.z, -6, -4 ) );
+			// One translation for both animated wrists. No horizontal pull or rotation
+			// lock. Fade the correction near vertical views where arm reach is limited.
+			var local = camera.ToLocal( new Transform( grip ) ).Position;
+			if ( local.x <= 0 ) return Vector3.Zero;
+			float horizontal = camera.Rotation.Forward.WithZ( 0 ).Length;
+			float lift = Math.Clamp( -6f - local.z, 0f, 7f ) * horizontal;
+			return camera.Rotation.Up * lift;
 		}
 
 		protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
@@ -391,39 +392,39 @@ namespace REEngine
 			{
 				RestorePlayer();
 				player = owner;
-				equippedAt = Time.Now;
 				hideBody = player.HideBodyInFirstPerson;
 				showArms = player.ShowArmsInFirstPerson;
 				usePose = player.UseFirstPersonAnimation;
 			}
 			player.HideBodyInFirstPerson = false;
 			player.ShowArmsInFirstPerson = true;
-			player.UseFirstPersonAnimation = true;
+			// Render the same animated bones that hold the world model. The separate
+			// first-person preview graph can put the hands in a different pose.
+			player.UseFirstPersonAnimation = false;
 			view.ZNear = Math.Min( view.ZNear, 1f );
 
 			var renderer = player.Renderer;
-			if ( !renderer.IsValid() || !renderer.Animation.IsValid || Time.Now - equippedAt < 0.25f ) return;
-			if ( !arms.IsValid() )
+			bool twoHands = Handedness == WeaponHandedness.Both;
+			Transform left = default;
+			if ( !renderer.IsValid() || !renderer.Animation.IsValid ||
+				!renderer.TryGetBoneTransformAnimation( HoldBone, out var hold ) ||
+				!renderer.TryGetBoneTransformAnimation( "hand_R", out var right ) ||
+				(twoHands && !renderer.TryGetBoneTransformAnimation( "hand_L", out left )) )
 			{
-				if ( !renderer.TryGetBoneTransform( HoldBone, out var hold ) ||
-					!renderer.TryGetBoneTransform( "hand_R", out var right ) ) return;
-				var grip = view.Transform.ToLocal( hold );
-				var shift = FirstPersonTarget( grip.Position ) - grip.Position;
-				rightOffset = view.Transform.ToLocal( right );
-				rightOffset.Position += shift;
-				both = false;
-				if ( Handedness == WeaponHandedness.Both && renderer.TryGetBoneTransform( "hand_L", out var left ) )
-				{
-					both = true;
-					leftOffset = view.Transform.ToLocal( left );
-					leftOffset.Position += shift;
-				}
-				arms = renderer;
-				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE player arms {DisplayName} grip={grip.Position} shift={shift}" );
+				ReleaseHands();
+				return;
 			}
 
-			SetHand( "ik.hand_right", view.Transform.ToWorld( rightOffset ) );
-			if ( both ) SetHand( "ik.hand_left", view.Transform.ToWorld( leftOffset ) );
+			var lift = FirstPersonLift( view.Transform, hold.Position );
+			arms = renderer;
+			both = twoHands;
+			right.Position += lift;
+			SetHand( "ik.hand_right", right );
+			if ( both )
+			{
+				left.Position += lift;
+				SetHand( "ik.hand_left", left );
+			}
 		}
 
 		void SetHand( string key, Transform target )
@@ -433,7 +434,7 @@ namespace REEngine
 			parameters.TrySet( key + ".enabled", true );
 		}
 
-		void RestorePlayer()
+		void ReleaseHands()
 		{
 			if ( arms.IsValid() && arms.Animation.IsValid )
 			{
@@ -442,6 +443,11 @@ namespace REEngine
 			}
 			arms = null;
 			both = false;
+		}
+
+		void RestorePlayer()
+		{
+			ReleaseHands();
 			if ( player.IsValid() )
 			{
 				player.HideBodyInFirstPerson = hideBody;

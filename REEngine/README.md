@@ -101,7 +101,7 @@ The reader supports one rigid translation track from compatible MOTLIST 524 / MO
 
 ### First-person hands
 
-The mount attaches one held model to the Sandbox player's `hold_r` bone. First and third person share it. The player's animation graph controls hand poses. First person temporarily enables the player's arms and body and uses the player's hand IK targets to raise the grip into view. Switching to third person, holstering, removing or destroying the item releases the targets and restores the prior visibility settings. Look for `RE player arms` in the log to confirm that the hold and wrist bones resolved. Custom player models need a compatible hold bone and animation graph.
+The mount attaches one held model to the Sandbox player's `hold_r` bone. First and third person share it. The player's animation graph controls hand poses. First person temporarily enables the player's arms and body and uses the player's hand IK targets to raise the grip into view. Switching to third person, holstering, removing or destroying the item releases the targets and restores the prior visibility settings. The arms and attachment share one player pose. A bounded lift moves both wrists together and fades near vertical views. Custom player models need a compatible hold bone and animation graph.
 
 The RE7 reader uses the starting pose from player clips to estimate the palm offset. It no longer renders a second set of RE7 hands. Native moving model pieces still play where supported. The first attack log reports the held model's parent. Check for `held=hold_r`, then switch items and camera modes to verify the player remains visible as expected.
 

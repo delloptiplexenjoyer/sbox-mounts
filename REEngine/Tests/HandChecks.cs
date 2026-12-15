@@ -15,13 +15,22 @@ static class HandChecks
 
 	internal static void Run()
 	{
+		var camera = new Transform( new Vector3( 30, -15, 72 ), Rotation.FromYaw( 90 ) );
 		var low = new Vector3( 9, -4, -16 );
-		var target = ReWeapon.FirstPersonTarget( low );
-		Check( target == new Vector3( 15, -4, -6 ) );
-		Check( ReWeapon.FirstPersonTarget( target ) == target );
-		var left = new Vector3( 18, 1, -15 );
-		var shift = target - low;
-		Check( left + shift - target == left - low );
+		var grip = camera.ToWorld( new Transform( low ) ).Position;
+		var lift = ReWeapon.FirstPersonLift( camera, grip );
+		Check( (lift - Vector3.Up * 7).Length < 0.001f );
+		Check( ReWeapon.FirstPersonLift( camera, grip + Vector3.Up * 14 ).Length < 0.001f );
+		foreach ( int pitch in new[] { -89, -60, -30, 0, 30, 60, 89 } )
+		{
+			camera.Rotation = Rotation.From( new Angles( pitch, 45, 0 ) );
+			var right = camera.ToWorld( new Transform( low ) ).Position;
+			var left = camera.ToWorld( new Transform( new Vector3( 18, 1, -15 ) ) ).Position;
+			var shift = ReWeapon.FirstPersonLift( camera, right );
+			Check( shift.Length <= 7.001f && Math.Abs( Vector3.Dot( shift, camera.Rotation.Forward ) ) < 0.001f );
+			Check( ((left + shift) - (right + shift) - (left - right)).Length < 0.001f );
+			if ( Math.Abs( pitch ) == 89 ) Check( shift.Length < 0.13f );
+		}
 
 		// Distinct props can share a pose without sharing an authored origin.
 		var game = new RE7Mount();
