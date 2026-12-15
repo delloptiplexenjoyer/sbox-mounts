@@ -12,6 +12,7 @@ namespace REEngine
 		internal sealed class Source
 		{
 			internal HandClip Clip;
+			internal Vector3 Pivot;
 			internal Func<string, (ReMesh.HandSkin skin, Model model)> Build;
 		}
 
@@ -55,14 +56,8 @@ namespace REEngine
 			var pose = clip.Poses[0];
 			origin = pose[clip.Anchor].Translation;
 			body = view.Renderer.GameObject;
-			// Center the grip between the thumb and knuckles instead of using a fixed
-			// sideways offset from the index finger across different player poses.
-			Vector3 Finger( string name ) => View( pose[clip.Bones[name]].Translation - origin ) * 39.370079f;
-			var index = Finger( "R_IndexF2" );
-			var thumb = Finger( "R_Thumb2" );
-			var middle = Finger( "R_MiddleF1" );
-			var center = new Vector3( (index.x + middle.x) * 0.5f, (thumb.y + middle.y) * 0.5f, index.z + 0.25f );
-			grip = Rotation.FromYaw( 180 ) * view.MeshCenter + center;
+			// Undo prop centering before applying the model's wrist-relative pivot.
+			grip = GripOffset( view.MeshCenter, source.Pivot );
 			var r = source.Build( "R" );
 			var l = source.Build( "L" );
 			right = r.skin;
@@ -79,6 +74,9 @@ namespace REEngine
 			Place();
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE hands ready {view.RigPath} frames={clip.Poses.Length}" );
 		}
+
+		internal static Vector3 GripOffset( Vector3 meshCenter, Vector3 pivot ) =>
+			Rotation.FromYaw( 180 ) * meshCenter + pivot;
 
 		internal static Rotation Turn( M motion ) => Rotation.LookAt(
 			View( V.TransformNormal( V.UnitZ, motion ) ), View( V.TransformNormal( V.UnitY, motion ) ) );

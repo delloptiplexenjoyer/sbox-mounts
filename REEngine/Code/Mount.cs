@@ -10,7 +10,7 @@ namespace REEngine
 {
 	public abstract class ReMount : BaseGameMount
 	{
-		internal virtual string HandProfile( string name ) => null;
+		internal virtual (string Clip, Vector3 Pivot)? HandProfile( string name ) => null;
 		readonly List<string> rigPaths = new();
 		readonly List<string> jointPaths = new();
 		readonly Dictionary<string, HandClip> handClips = new( StringComparer.OrdinalIgnoreCase );
@@ -59,11 +59,12 @@ namespace REEngine
 			{
 				foreach ( var candidate in candidates )
 				{
-					string key = HandProfile( candidate.Item2 );
-					if ( key == null || !handClips.TryGetValue( key, out var clip ) ) continue;
+					if ( HandProfile( candidate.Item2 ) is not { } profile ||
+						!handClips.TryGetValue( profile.Clip, out var clip ) ) continue;
 					HandRig.Register( candidate.Path, new HandRig.Source
 					{
 						Clip = clip,
+						Pivot = profile.Pivot,
 						Build = side =>
 						{
 							var loader = side == "R" ? r : l;

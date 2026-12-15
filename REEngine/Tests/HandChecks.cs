@@ -15,6 +15,16 @@ static class HandChecks
 
 	internal static void Run()
 	{
+		// Distinct props can share a pose without sharing an authored origin.
+		var game = new RE7Mount();
+		var first = game.HandProfile( "wp1010_Handgun" ).Value;
+		var second = game.HandProfile( "wp1210_Handgun" ).Value;
+		Check( first.Clip == second.Clip && first.Pivot != second.Pivot );
+		Check( game.HandProfile( "unknown" ) == null );
+		var center = new Vector3( 2, -3, 4 );
+		var offset = HandRig.GripOffset( center, first.Pivot );
+		Check( (offset + new Vector3( 2, -3, -4 ) - first.Pivot).Length < 0.0001f );
+
 		// Synthetic two-frame rig. Bone 1 inherits the animated root transform.
 		var data = new byte[12288];
 		void Put( int at, int value ) => BitConverter.GetBytes( value ).CopyTo( data, at );
