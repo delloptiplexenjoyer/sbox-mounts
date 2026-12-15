@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Text;
 using REEngine;
+using M = System.Numerics.Matrix4x4;
+using V = System.Numerics.Vector3;
+using static REEngine.ReMesh.HandSkin;
 
 static class HandChecks
 {
@@ -28,7 +31,7 @@ static class HandChecks
 		{
 			int row = clip + bones + i * 80, name = 5200 + 32 * i;
 			Put( row, name );
-			Name( clip + name, i switch { 0 => "R_Hand", 1 => "R_Wep", 2 => "L_Hand", 3 => "R_IndexF2", _ => $"joint{i}" } );
+			Name( clip + name, i switch { 0 => "R_Hand", 1 => "R_Wep", 2 => "L_Hand", 3 => "R_IndexF2", 4 => "R_MiddleF1", 5 => "R_Thumb2", _ => $"joint{i}" } );
 			if ( i != 0 ) Put( row + 8, bones );
 			Float( row + 32, 1 );
 			int track = clip + 8000 + i * 12;
@@ -41,6 +44,19 @@ static class HandChecks
 		Check( result != null && key == "Test" && result.Poses.Length == 2 );
 		Check( result.Poses[0][result.Anchor].Translation.X == 2 );
 		Check( Math.Abs( result.Poses[1][result.Anchor].Translation.Y - 1 ) < 0.001f );
+		// A point attached away from the wrist follows its rotation around the shared origin.
+		var origin = new V( 0.12f, 1.5f, 0.42f );
+		var start = result.Poses[0][result.Anchor];
+		Check( M.Invert( start, out var inverse ) );
+		foreach ( var pose in result.Poses )
+		{
+			var anchor = pose[result.Anchor];
+			var motion = RelativeMotion( inverse, anchor, origin );
+			var point = new V( 0.03f, 0.06f, 0.11f );
+			var local = View( V.Transform( point, start ) - origin );
+			var expected = View( V.Transform( point, anchor ) - origin );
+			Check( (HandRig.Turn( motion ) * local + View( motion.Translation ) - expected).Length < 0.0001f );
+		}
 		for ( int i = 0; i < 9300; i += 59 )
 			Check( HandClip.Read( data[..i], out _ ) == null );
 		Put( clip + 9012, int.MaxValue );

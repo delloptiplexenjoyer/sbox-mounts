@@ -91,7 +91,8 @@ namespace REEngine
 					Check( parent == skeleton || (parent >= bones && (parent - bones) % 80 == 0 && parents[i] < i) );
 					offsets[i] = Vec( row + 32 );
 				}
-				Check( result.Bones.ContainsKey( "R_IndexF2" ) && result.Bones.ContainsKey( "R_Wep" ) && result.Bones.ContainsKey( "R_Hand" ) &&
+				Check( result.Bones.ContainsKey( "R_MiddleF1" ) && result.Bones.ContainsKey( "R_Thumb2" ) &&
+					result.Bones.ContainsKey( "R_IndexF2" ) && result.Bones.ContainsKey( "R_Wep" ) && result.Bones.ContainsKey( "R_Hand" ) &&
 					result.Bones.ContainsKey( "L_Hand" ) && S( clip + 114 ) == 61 );
 				int table = Ptr( clip, clip + 24, 61 * 12 );
 				for ( int i = 0; i < 61; i++ )

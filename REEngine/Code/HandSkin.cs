@@ -11,6 +11,9 @@ namespace REEngine
 		internal sealed class HandSkin
 		{
 			readonly ReMesh mesh;
+			readonly int anchor;
+			readonly M inverseRest;
+			internal M Motion { get; private set; } = M.Identity;
 			readonly int[] source, joints;
 			readonly M[] inverse, palette;
 			readonly Vertex[] rest;
@@ -19,6 +22,8 @@ namespace REEngine
 			internal HandSkin( ReMesh mesh, HandClip clip, string side )
 			{
 				this.mesh = mesh;
+				anchor = side == "R" ? clip.Anchor : clip.Bones["L_Hand"];
+				Require( M.Invert( clip.Poses[0][anchor], out inverseRest ) );
 				Require( mesh.weights > 0 && Fits( mesh.weights, mesh.vertexCount * 16, mesh.faces )
 					&& mesh.vertexCount <= 60000 && clip.Bones.ContainsKey( side + "_Hand" ) );
 				int sk = mesh.Pointer( 48, 48 ), count = mesh.Int( sk ), slots = mesh.Int( sk + 4 );
@@ -85,9 +90,17 @@ namespace REEngine
 			static V Original( Vector3 p ) => new V( -p.y, p.z, -p.x );
 			internal static Vector3 View( V p ) => new Vector3( p.Z, p.X, p.Y );
 
+			internal static M RelativeMotion( M inverseRest, M anchorPose, V origin ) =>
+				M.CreateTranslation( origin ) * inverseRest * anchorPose * M.CreateTranslation( -origin );
+
 			internal void Apply( M[] pose, V origin )
 			{
-				for ( int i = 0; i < joints.Length; i++ ) palette[i] = inverse[i] * pose[joints[i]];
+				// Move the renderer with the wrist. Keep only relative deformation in the buffer.
+				// The mesh origin is the initial right-hand anchor for both sides.
+				Motion = RelativeMotion( inverseRest, pose[anchor], origin );
+				Require( M.Invert( Motion, out var undo ) );
+				var local = M.CreateTranslation( -origin ) * undo;
+				for ( int i = 0; i < joints.Length; i++ ) palette[i] = inverse[i] * pose[joints[i]] * local;
 				for ( int i = 0; i < rest.Length; i++ )
 				{
 					int p = source[i];
@@ -103,7 +116,7 @@ namespace REEngine
 					}
 					skin *= 1f / sum;
 					var point = Original( v.Position + mesh.Center ) / 39.370079f;
-					v.Position = View( V.Transform( point, skin ) - origin ) * 39.370079f;
+					v.Position = View( V.Transform( point, skin ) ) * 39.370079f;
 					v.Normal = View( V.TransformNormal( Original( v.Normal ), skin ) ).Normal;
 					var tan = new Vector3( v.Tangent.x, v.Tangent.y, v.Tangent.z );
 					v.Tangent = new Vector4( View( V.TransformNormal( Original( tan ), skin ) ).Normal, v.Tangent.w );

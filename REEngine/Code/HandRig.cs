@@ -42,9 +42,8 @@ namespace REEngine
 
 		readonly ReMesh.HandSkin right, left;
 		readonly HandClip clip;
-		readonly GameObject body;
+		readonly GameObject body, rightHand, leftHand;
 		readonly V origin;
-		readonly M inverse;
 		readonly Vector3 grip;
 		readonly Vector3 wrist = new Vector3( 14, -5, -5 );
 		float started;
@@ -55,34 +54,43 @@ namespace REEngine
 			clip = source.Clip;
 			var pose = clip.Poses[0];
 			origin = pose[clip.Anchor].Translation;
-			if ( !M.Invert( pose[clip.Anchor], out inverse ) ) throw new InvalidOperationException();
 			body = view.Renderer.GameObject;
-			// Restore the pivot lost when centering the prop. Estimate the grip from the
-			// first pose's index finger because PAK mesh entries lack scene constraints.
-			var index = View( pose[clip.Bones["R_IndexF2"]].Translation - origin ) * 39.370079f;
-			grip = Rotation.FromYaw( 180 ) * view.MeshCenter + index + new Vector3( -0.55f, 0.65f, 0.45f );
+			// Center the grip between the thumb and knuckles instead of using a fixed
+			// sideways offset from the index finger across different player poses.
+			Vector3 Finger( string name ) => View( pose[clip.Bones[name]].Translation - origin ) * 39.370079f;
+			var index = Finger( "R_IndexF2" );
+			var thumb = Finger( "R_Thumb2" );
+			var middle = Finger( "R_MiddleF1" );
+			var center = new Vector3( (index.x + middle.x) * 0.5f, (thumb.y + middle.y) * 0.5f, index.z + 0.25f );
+			grip = Rotation.FromYaw( 180 ) * view.MeshCenter + center;
 			var r = source.Build( "R" );
 			var l = source.Build( "L" );
 			right = r.skin;
 			left = l.skin;
-			void Attach( string name, Model model )
+			GameObject Attach( string name, Model model )
 			{
 				var obj = new GameObject( view.GameObject, true, name );
 				obj.LocalPosition = wrist;
 				obj.Components.Create<ModelRenderer>().Model = model;
+				return obj;
 			}
-			Attach( "Right hand", r.model );
-			Attach( "Left hand", l.model );
-			Place( pose );
+			rightHand = Attach( "Right hand", r.model );
+			leftHand = Attach( "Left hand", l.model );
+			Place();
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE hands ready {view.RigPath} frames={clip.Poses.Length}" );
 		}
 
-		void Place( M[] pose )
+		internal static Rotation Turn( M motion ) => Rotation.LookAt(
+			View( V.TransformNormal( V.UnitZ, motion ) ), View( V.TransformNormal( V.UnitY, motion ) ) );
+
+		void Place()
 		{
-			M delta = inverse * pose[clip.Anchor];
-			var turn = Rotation.LookAt( View( V.TransformNormal( V.UnitZ, delta ) ), View( V.TransformNormal( V.UnitY, delta ) ) );
-			body.LocalPosition = wrist + View( pose[clip.Anchor].Translation - origin ) * 39.370079f + turn * grip;
-			body.LocalRotation = turn * Rotation.FromYaw( 180 );
+			rightHand.LocalPosition = wrist + View( right.Motion.Translation ) * 39.370079f;
+			rightHand.LocalRotation = Turn( right.Motion );
+			leftHand.LocalPosition = wrist + View( left.Motion.Translation ) * 39.370079f;
+			leftHand.LocalRotation = Turn( left.Motion );
+			body.LocalPosition = rightHand.LocalPosition + rightHand.LocalRotation * grip;
+			body.LocalRotation = rightHand.LocalRotation * Rotation.FromYaw( 180 );
 		}
 
 		internal void Play()
@@ -101,7 +109,7 @@ namespace REEngine
 			var pose = clip.Poses[frame];
 			right.Apply( pose, origin );
 			left.Apply( pose, origin );
-			Place( pose );
+			Place();
 		}
 	}
 }
