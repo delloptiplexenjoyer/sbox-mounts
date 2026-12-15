@@ -12,6 +12,8 @@ namespace REEngine
 		internal readonly List<Vertex> Vertices = new();
 		internal readonly List<int> Indices = new();
 		internal Vector3 Min, Max;
+		internal readonly List<(string Name, int Start, int Count)> Parts = new();
+		internal readonly HashSet<string> Names = new( StringComparer.OrdinalIgnoreCase );
 		readonly byte[] data;
 		readonly Dictionary<int, int> remap = new();
 		int positions, normals, uv, faces, vertexCount, indexCount;
@@ -117,11 +119,28 @@ namespace REEngine
 				(uv == 0 || Fits( uv, vertexCount * 4, start + size )) );
 		}
 
+		string SlotName( int slot )
+		{
+			long remapTable = BitConverter.ToInt64( data, 96 );
+			long names = BitConverter.ToInt64( data, 120 );
+			if ( slot >= data[129] || remapTable < 128 || remapTable > data.Length - 2 * (slot + 1) ) return null;
+			int node = Short( (int)remapTable + 2 * slot );
+			if ( node >= Short( 18 ) || names < 128 || names > data.Length - 8 * (node + 1) ) return null;
+			long start = BitConverter.ToInt64( data, (int)names + node * 8 );
+			if ( start < 128 || start >= data.Length ) return null;
+			int end = Array.IndexOf( data, (byte)0, (int)start, Math.Min( 512, data.Length - (int)start ) );
+			return end <= start ? null : Encoding.UTF8.GetString( data, (int)start, end - (int)start );
+		}
+
 		void ReadPart( int part )
 		{
 			int count = Int( part + 4 ), first = Int( part + 8 ), baseVertex = Int( part + 12 );
 			Require( count % 3 == 0 && Fits( first, count, indexCount ) &&
 				baseVertex >= 0 && baseVertex < vertexCount && count <= 3000000 - Indices.Count );
+			if ( count == 0 ) return;
+			string name = SlotName( data[part] );
+			if ( name != null ) Names.Add( name );
+			Parts.Add( (name, Indices.Count, count) );
 			for ( int i = 0; i < count; i += 3 )
 			{
 				int at = faces + (first + i) * 2;
@@ -157,11 +176,36 @@ namespace REEngine
 			return Vertices.Count - 1;
 		}
 
-		internal Model Build()
+		static Material ColorMaterial( string path, Action<string> warn )
 		{
-			var mesh = new Mesh( Material.Load( "materials/dev/gray_75.vmat" ) );
+			var texture = Texture.Load( path, true );
+			if ( texture == null || texture.IsError )
+			{
+				warn( $"RE Engine could not load {path}" );
+				return null;
+			}
+			var material = Material.Create( path + ".vmat", "simple_color", true );
+			material.Attributes.Set( "NeedsLightProbe", true );
+			material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+			if ( material.Set( "g_tColor", texture ) ) return material;
+			warn( $"RE Engine could not bind {path} to g_tColor" );
+			return null;
+		}
+
+		internal Model Build( Materials materials, Action<string> warn )
+		{
+			var fallback = Material.Load( "materials/dev/gray_75.vmat" );
+			var bound = new Dictionary<string, Material>();
+			var mesh = new Mesh();
 			mesh.CreateVertexBuffer<Vertex>( Vertices.Count, Vertices );
 			mesh.CreateIndexBuffer( Indices.Count, Indices );
+			foreach ( var part in Parts )
+			{
+				string path = materials.Match( part.Name, Names );
+				if ( path != null && !bound.ContainsKey( path ) )
+					bound[path] = ColorMaterial( path, warn ) ?? fallback;
+				mesh.AddSubMesh( path == null ? fallback : bound[path], part.Start, part.Count );
+			}
 			mesh.Bounds = new BBox( Min, Max );
 			var halfSize = Vector3.Max( Max, new Vector3( 0.25f ) );
 			return Model.Builder.AddMesh( mesh ).AddCollisionBox( halfSize, Vector3.Zero ).Create();

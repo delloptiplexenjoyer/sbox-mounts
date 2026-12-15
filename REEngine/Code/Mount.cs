@@ -38,15 +38,17 @@ namespace REEngine
 			var chunks = files.FindFile( "/", "re_chunk_*.pak", false )
 				.OrderBy( p => p.Contains( ".patch_" ) )
 				.ThenBy( p => p, StringComparer.OrdinalIgnoreCase );
-			int count = Register( context, chunks, "" );
+			var shared = new Materials();
+			int count = Register( context, chunks, "", shared );
 			foreach ( var path in dlc )
-				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/" );
+				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ) );
 			IsMounted = count > 0;
 			return Task.CompletedTask;
 		}
 
-		int Register( MountContext context, IEnumerable<string> archives, string folder )
+		int Register( MountContext context, IEnumerable<string> archives, string folder, Materials materials )
 		{
+			var definitions = new Dictionary<ulong, byte[]>();
 			var models = new Dictionary<ulong, ModelLoader>();
 			var textures = new Dictionary<ulong, TexLoader>();
 			foreach ( var path in archives )
@@ -59,13 +61,19 @@ namespace REEngine
 					{
 						textures.Remove( entry.Hash );
 						models.Remove( entry.Hash );
+						definitions.Remove( entry.Hash );
 						try
 						{
 							var header = entry.Read( stream, 56 );
+							if ( Materials.IsMdf( header ) && entry.Length <= 4 * 1024 * 1024 )
+							{
+								definitions[entry.Hash] = entry.Read( stream, (int)entry.Length );
+								continue;
+							}
 							if ( ReMesh.Supported( header, entry.Length ) )
 							{
 								var prefix = entry.Read( stream, (int)Math.Min( entry.Length, 16384 ) );
-								models[entry.Hash] = new ModelLoader( entry, ReMesh.Label( prefix ) );
+								models[entry.Hash] = new ModelLoader( entry, ReMesh.Label( prefix ), materials );
 								continue;
 							}
 							var tex = Tex.Parse( header, entry.Length );
@@ -80,8 +88,11 @@ namespace REEngine
 			foreach ( var pair in textures )
 			{
 				string hash = pair.Key.ToString( "x16" );
-				context.Add( ResourceType.Texture, $"{folder}textures/{hash.Substring( 0, 2 )}/{hash}.vtex", pair.Value );
+				string path = $"{folder}textures/{hash.Substring( 0, 2 )}/{hash}.vtex";
+				context.Add( ResourceType.Texture, path, pair.Value );
+				materials.AddTexture( pair.Key, $"mount://{Ident}/{path}" );
 			}
+			foreach ( var definition in definitions.Values ) materials.AddMdf( definition );
 			foreach ( var pair in models )
 			{
 				var loader = pair.Value;
@@ -94,11 +105,13 @@ namespace REEngine
 		{
 			readonly PakEntry entry;
 			public readonly string Label;
+			readonly Materials materials;
 
-			public ModelLoader( PakEntry entry, string label )
+			public ModelLoader( PakEntry entry, string label, Materials materials )
 			{
 				this.entry = entry;
 				Label = label;
+				this.materials = materials;
 				Flags = ResourceFlags.NeverRagdoll;
 			}
 
@@ -109,7 +122,7 @@ namespace REEngine
 					using var stream = Host.files.OpenRead( entry.Archive );
 					if ( stream == null ) return null;
 					var data = entry.Read( stream, (int)entry.Length );
-					return new ReMesh( data ).Build();
+					return new ReMesh( data ).Build( materials, message => Log.Warning( message ) );
 				}
 				catch ( Exception ex ) when ( ex is IOException || ex is InvalidDataException )
 				{

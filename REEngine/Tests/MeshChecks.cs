@@ -19,6 +19,13 @@ static class MeshChecks
 		Put( 4, 21041600 );
 		Put( 8, data.Length );
 		Put( 24, 128 );
+		Put( 18, 2 );
+		Put( 96, 400 );
+		Put( 120, 408 );
+		Put( 400, 1 );
+		Put( 416, 432 );
+		System.Text.Encoding.UTF8.GetBytes( "Paint" ).CopyTo( data, 432 );
+		data[129] = 1;
 		Put( 80, 320 );
 		data[128] = 1;
 		Put( 184, 192 );
@@ -43,6 +50,8 @@ static class MeshChecks
 		data[514] = 1;
 		data[516] = 2;
 		var mesh = new ReMesh( data );
+		if ( mesh.Parts.Count != 1 || mesh.Parts[0] != ("Paint", 0, 3) )
+			throw new Exception( "Material remap failed" );
 		if ( mesh.Vertices.Count != 3 || mesh.Indices.Count != 3 || Math.Abs( mesh.Max.z - 19.685f ) > 0.001f )
 			throw new Exception( "Triangle conversion failed" );
 		Reject( new byte[16] );

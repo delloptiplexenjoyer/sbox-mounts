@@ -39,7 +39,7 @@ if ($LASTEXITCODE -eq 0) {
 
 1. Launch s&box normally and open Sandbox.
 2. In the spawn menu, enable **Resident Evil 7 biohazard** under game mounts. Allow time for the archive scan.
-3. Select models and search for **officechair**. Try spawning the chair on a flat floor. Expect a gray prop with box collision.
+3. Select models and search for **officechair**. Try spawning the chair on a flat floor. Check for an upholstered chair with a visible color texture and box collision. If the thumbnail looks gray, check a newly spawned instance.
 4. If only textures appear, close the game, check the DLL location and restart. If the mount is missing, check the game installation and look for mount errors in `logs/sbox.log`. To uninstall, close the game and remove just the RE Engine DLL.
 
 On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a_mat_826e05a6a5964740.vmdl`. Names come from the first material label when available, followed by the archive hash. DLC uses separate folders. A texture example is `mount://re7/textures/7d/7d3c227d5468bb19.vtex`.
@@ -47,10 +47,16 @@ On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a
 ## Coverage
 
 - A Linux harness with the installed s&box assemblies, simulated Steam responses and real RE7 archives registered 2,481 base models, 4,243 DLC models and 35,517 textures. Counts include repeated assets across DLC. The geometry reader passed on every registered model. In-game spawning, rendering, physics and the Windows build still need verification.
-- MESH version 21041600 uses the first main LOD, vertex normals, tangents and UVs. Props are centered and converted from meters to inches. Each has one neutral material and a box collider. Skinned models appear in their stored pose.
+- MESH version 21041600 uses the first main LOD, vertex normals, tangents and UVs. Props are centered and converted from meters to inches. Each has a box collider. The renderer draws separate index ranges for the mesh material slots. Skinned models appear in their stored pose.
 - The other profiles in `Code/Games.cs` are experimental. Each supplies a Steam app ID, title and unique mount identifier to the shared reader. Add a subclass for each additional Steam title. Check the archive and TEX versions before claiming support.
 - The reader handles plain KPKA 4.0 directories with stored or raw Deflate entries. Numbered patches take precedence over base chunks. Empty patches are ignored. Protected directories, Zstandard and other codecs are unsupported.
-- Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. No streaming mip reconstruction, cubemaps, material binding, maps, animation or audio yet.
+- Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. Full mip chains, cubemaps, maps, animation and audio are still unsupported.
+
+## RE7 base colors
+
+The mount reads RE7 RT material definitions (MDF), remaps each mesh slot to its material name and matches BaseMetalMap or BaseMap references against TEX 35 archive keys. It prefers a complete high-resolution streaming texture when available. DLC can also reference base-game textures. The office chair resolves to `mount://re7/textures/ae/aeae018955e8cda1.vtex` at 1024 × 1024.
+
+In an offline check of the installed archives, all parts matched a texture for 6,072 model entries, some parts matched for 66, and none matched for 586. These are name and archive matches, including duplicate DLC assets. Visual accuracy still needs in-game verification. Missing and ambiguous slots use gray. This pass uses color only. Normal, roughness, metallic, opacity and custom shader effects are not reproduced.
 
 ## Reader checks
 
@@ -61,4 +67,4 @@ dotnet run --project Tests/Probe.csproj
 dotnet run --project Tests/Probe.csproj -- "/path/to/game/re_chunk_000.pak"
 ```
 
-The first command checks synthetic meshes, stored and compressed textures, and malformed ranges. The second also checks model indices and reads the full top mip of each recognized texture without exporting game files.
+The first command checks material remapping, streaming texture preference, synthetic meshes, stored and compressed textures, and malformed ranges. The second also checks model indices and reads the full top mip of each recognized texture without exporting game files.
