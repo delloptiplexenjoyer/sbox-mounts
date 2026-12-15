@@ -69,6 +69,12 @@ class Probe
 		MaterialChecks.Run();
 		EntityChecks.Run();
 		CreatureChecks.Run();
+		Check( WeaponLoader.Classify( "wp0020_Knife" ) == WeaponLoader.Style.Close );
+		Check( WeaponLoader.Classify( "WP999999_HANDGUN" ) == WeaponLoader.Style.Standard );
+		Check( WeaponLoader.Classify( "wp1160_machinegun" ) == WeaponLoader.Style.Rapid );
+		Check( WeaponLoader.Classify( "wp1230_PumpShotgun" ) == WeaponLoader.Style.Burst );
+		foreach ( var name in new[] { null, "wp1000", "wp1234_BrokenHandgun", "wp1011_HandgunBullet", "wp9999_Knife_mat", "wp/123_Knife", "wp1250_Candle" } )
+			Check( WeaponLoader.Classify( name ) == WeaponLoader.Style.None );
 		Fixture( false );
 		Fixture( true );
 		Console.WriteLine( "Fixtures passed" );

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Code/*.cs" />
+    <Compile Include="../Mounts/*/*.cs" />
     <Reference Include="Sandbox.Mounting" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Mounting.dll" />
     <Reference Include="Sandbox.Graphics" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Graphics.dll" />
     <Reference Include="Sandbox.Filesystem" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Filesystem.dll" />

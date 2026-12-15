@@ -70,7 +70,7 @@ This first pass uses static poses and ground navigation, including for winged in
 
 - A Linux harness with the installed s&box assemblies, simulated Steam responses and real RE7 archives registered 2,481 base models, 4,243 DLC models and 35,517 textures. The spawn-menu flag check kept 3,616 unique model keys and hid 3,108 repeated listings. The geometry reader passed on every registered model. In-game spawning, rendering, physics and the Windows build still need verification.
 - MESH version 21041600 uses the first main LOD, vertex normals, tangents and UVs. Props are centered and converted from meters to inches. Each has a box collider. The renderer draws separate index ranges for the mesh material slots. Skinned models appear in their stored pose.
-- The other profiles in `Code/Games.cs` are experimental. Each supplies a Steam app ID, title and unique mount identifier to the shared reader. Add a subclass for each additional Steam title. Check the archive and TEX versions before claiming support.
+- The other profiles in `Mounts/<game>/Mount.cs` are experimental. Each supplies a Steam app ID, title and unique mount identifier to the shared reader. Add a subclass for each additional Steam title. Check the archive and TEX versions before claiming support.
 - The reader handles plain KPKA 4.0 directories with stored or raw Deflate entries. Numbered patches take precedence over base chunks. Empty patches are ignored. Protected directories, Zstandard and other codecs are unsupported.
 - Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. Full mip chains, cubemaps, maps, animation and audio are still unsupported.
 
@@ -90,3 +90,15 @@ dotnet run --project Tests/Probe.csproj -- "/path/to/game/re_chunk_000.pak"
 ```
 
 The first command checks material remapping, streaming texture preference, synthetic meshes, stored and compressed textures, and malformed ranges. The second also checks model indices and reads the full top mip of each recognized texture without exporting game files.
+
+## Weapons
+
+Open **Spawn menu → Weapons → Resident Evil 7 biohazard** and select **Handgun 1010** to try automatic pickup. Use primary attack in Sandbox. Right-click and choose **Spawn in World** to place a model instead.
+
+All profiles share the same weapon rules. Only recognized names like `wp1010_Handgun` qualify. Opaque IDs, broken variants and loose accessories are skipped. The mount prefers the base game when DLC repeats a name. The RE7 archive check found 23 entries with DLC enabled. Your selection depends on installed content.
+
+These experimental prefabs use Sandbox attacks with unlimited ammo and static models. They lack original animations, sounds, special effects and reloads. In-game placement and combat still need testing.
+
+## Project layout
+
+Each game has a profile in `Mounts/<game>/Mount.cs`, such as `Mounts/re7/Mount.cs` and `Mounts/re8/Mount.cs`. Keep shared readers and gameplay in `Code/`. Both projects compile every profile into one assembly. The folders are for development and require no extra installation steps.

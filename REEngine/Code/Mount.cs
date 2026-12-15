@@ -44,8 +44,10 @@ namespace REEngine
 			int count = Register( context, chunks, "", shared, visible, names );
 			foreach ( var path in dlc.OrderBy( p => p, StringComparer.OrdinalIgnoreCase ) )
 				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ), visible, names );
-			EntityLoader.Register( context, visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
-				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ) );
+			var candidates = visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
+				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ).ToArray();
+			EntityLoader.Register( context, candidates );
+			WeaponLoader.Register( context, candidates );
 			foreach ( var pair in visible )
 			{
 				var model = pair.Value;
