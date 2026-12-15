@@ -10,6 +10,7 @@ namespace REEngine
 {
 	public abstract class ReMount : BaseGameMount
 	{
+		readonly List<string> jointPaths = new();
 		readonly Dictionary<string, ReMotion> motions = new( StringComparer.OrdinalIgnoreCase );
 		BaseFileSystem files;
 		readonly List<string> dlc = new();
@@ -59,6 +60,8 @@ namespace REEngine
 				var joint = new PieceLoader( source, motion.Bone, true );
 				context.Add( ResourceType.Model, $"motion/{candidate.Key:x16}_body.vmdl", body );
 				context.Add( ResourceType.Model, $"motion/{candidate.Key:x16}_joint.vmdl", joint );
+				ReJointPlayback.Register( joint.Path, motion );
+				jointPaths.Add( joint.Path );
 				pieces[candidate.Key] = (motion, body.Path, joint.Path);
 			}
 			WeaponLoader.Register( context, candidates, hash => pieces.TryGetValue( hash, out var result ) ? result : default );
@@ -95,7 +98,8 @@ namespace REEngine
 							if ( ReMotion.Candidate( header ) && entry.Length <= 524288 )
 							{
 								var motion = ReMotion.Read( entry.Read( stream, (int)entry.Length ), out var id );
-								if ( motion != null ) motions.TryAdd( id, motion );
+								if ( motion != null && (!motions.TryGetValue( id, out var existing ) ||
+									(existing.Equip == null && motion.Equip != null)) ) motions[id] = motion;
 								continue;
 							}
 							if ( EntityNames.Supported( header ) && entry.Length <= 4 * 1024 * 1024 )
@@ -181,6 +185,8 @@ namespace REEngine
 
 		protected override void Shutdown()
 		{
+			foreach ( var path in jointPaths ) ReJointPlayback.Forget( path );
+			jointPaths.Clear();
 			motions.Clear();
 			lock ( colors ) colors.Clear();
 			base.Shutdown();

@@ -79,6 +79,11 @@ class Probe
 		var clip = ReMotion.Read( data, out var id );
 		Check( id == "wp9999" && clip?.Bone == "_01" && clip.Frames.Length == 3 );
 		Check( Math.Abs( clip.Frames[1].x + 1.968504f ) < 0.001f );
+		Check( ReMotion.Sample( clip.Frames, 0 ) == Vector3.Zero );
+		Check( Math.Abs( ReMotion.Sample( clip.Frames, 0.5f / 60 ).x + 0.984252f ) < 0.001f );
+		Check( ReMotion.Sample( clip.Frames, 2f / 60 ) == Vector3.Zero );
+		Check( ReMotion.Sample( clip.Frames, 3 ) == Vector3.Zero );
+		Check( ReMotion.Sample( null, 0 ) == Vector3.Zero );
 		for ( int i = 0; i < 616; i++ ) Check( ReMotion.Read( data.Take( i ).ToArray(), out _ ) == null );
 		Put( 252, int.MaxValue );
 		Check( ReMotion.Read( data, out _ ) == null );

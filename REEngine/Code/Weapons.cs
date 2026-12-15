@@ -83,7 +83,6 @@ namespace REEngine
 			body.LocalRotation = Rotation.FromYaw( 180 );
 			var visual = template.Components.Create<ReHeldModel>();
 			visual.Renderer = body.Components.Create<SkinnedModelRenderer>();
-			visual.RestPosition = offset;
 			visual.Close = style == Style.Close;
 			var tip = new GameObject( template, true, "Effect" );
 			tip.LocalPosition = offset + Vector3.Forward * extent;
@@ -102,8 +101,7 @@ namespace REEngine
 				var joint = new GameObject( body, true, "Animated joint" );
 				joint.Components.Create<ModelRenderer>();
 				joint.Components.Create<ReEntityModel>().ModelPath = animation.joint;
-				visual.Joint = joint;
-				visual.Frames = animation.motion.Frames;
+				joint.Components.Create<ReJointPlayback>();
 			}
 			return template;
 		}
@@ -153,57 +151,83 @@ namespace REEngine
 		}
 	}
 
+	// Resolve through the live piece's URL. No array or sibling object reference
+	// has to survive the prefab -> inventory -> camera clone chain.
+	public sealed class ReJointPlayback : Component
+	{
+		static readonly Dictionary<string, ReMotion> clips = new( StringComparer.OrdinalIgnoreCase );
+		internal static void Register( string path, ReMotion motion )
+		{
+			lock ( clips ) clips[path] = motion;
+		}
+
+		internal static void Forget( string path )
+		{
+			lock ( clips ) clips.Remove( path );
+		}
+
+		Vector3[] frames;
+		float started;
+		bool logged;
+
+		protected override void OnStart()
+		{
+			if ( frames == null ) Begin( true );
+		}
+
+		internal void Begin( bool equip )
+		{
+			string path = GetComponent<ReEntityModel>()?.ModelPath;
+			if ( string.IsNullOrEmpty( path ) ) return;
+			ReMotion motion;
+			lock ( clips ) if ( !clips.TryGetValue( path, out motion ) ) return;
+			frames = equip ? motion.Equip : motion.Frames;
+			started = Time.Now;
+			LocalPosition = Vector3.Zero;
+		}
+
+		protected override void OnDisabled()
+		{
+			frames = null;
+			LocalPosition = Vector3.Zero;
+		}
+
+		protected override void OnUpdate() => Advance();
+
+		internal void Advance()
+		{
+			if ( frames == null ) return;
+			float elapsed = Time.Now - started;
+			LocalPosition = ReMotion.Sample( frames, elapsed );
+			if ( !logged && LocalPosition.LengthSquared > 0.0001f )
+			{
+				logged = true;
+				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE motion applied {frames.Length} frames at {LocalPosition}" );
+			}
+			if ( elapsed * 60 >= frames.Length - 1 ) frames = null;
+		}
+	}
+
 	public sealed class ReHeldModel : BaseWeaponModel
 	{
-		[Property] public Vector3 RestPosition { get; set; }
 		[Property] public bool Close { get; set; }
 		[Property] public PointLight Flash { get; set; }
-		[Property] public GameObject Joint { get; set; }
-		[Property] public Vector3[] Frames { get; set; }
-		float remaining;
-		bool logged;
-		float frame = -1;
+		float flashEnd;
+		ReJointPlayback joint;
 
 		internal void Play()
 		{
-			if ( Joint != null && Frames?.Length > 1 ) frame = 0;
-			remaining = Close ? 0.32f : 0.23f;
+			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
+			joint?.Begin( false );
+			flashEnd = Time.Now + 0.05f;
 			if ( Flash.IsValid() ) Flash.Enabled = true;
-			ApplyPose();
 		}
 
-		void ApplyPose()
+		internal void Advance()
 		{
-			if ( !Renderer.IsValid() ) return;
-			float t = remaining / (Close ? 0.32f : 0.23f);
-			float weight = Close ? MathF.Sin( MathF.PI * t ) : t * t;
-			var body = Renderer.GameObject;
-			body.LocalPosition = RestPosition + new Vector3( Close ? 6 : -2, Close ? 4 : 0, Close ? 0 : 1 ) * weight;
-			body.LocalRotation = Rotation.From( new Angles( Close ? 0 : -9 * weight, Close ? 180 + 42 * weight : 180, 0 ) );
-		}
-
-		protected override void OnUpdate()
-		{
-			if ( frame >= 0 && Joint != null && Frames?.Length > 1 )
-			{
-				frame += Time.Delta * 60;
-				if ( !logged )
-				{
-					logged = true;
-					Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE motion {GameObject.Name} playing {Frames.Length} frames" );
-				}
-				int i = (int)frame;
-				if ( i >= Frames.Length - 1 )
-				{
-					frame = -1;
-					Joint.LocalPosition = Vector3.Zero;
-				}
-				else Joint.LocalPosition = Frames[i] + (Frames[i + 1] - Frames[i]) * (frame - i);
-			}
-			if ( remaining <= 0 ) return;
-			remaining = Math.Max( 0, remaining - Time.Delta );
-			if ( Flash.IsValid() && remaining < 0.18f ) Flash.Enabled = false;
-			ApplyPose();
+			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
+			joint?.Advance();
+			if ( Flash.IsValid() && Flash.Enabled && Time.Now >= flashEnd ) Flash.Enabled = false;
 		}
 	}
 
@@ -328,6 +352,21 @@ namespace REEngine
 			// The pickup is a separate visual and must not obstruct the player's trace.
 			GetComponent<ModelRenderer>( true ).Enabled = false;
 			GetComponent<BoxCollider>( true ).Enabled = false;
+		}
+
+		// Mounted components can be skipped by the ordinary update loop.
+		// Sample against absolute scene time so multiple callbacks never double the speed.
+		protected override void PlaceViewModel( CameraComponent camera, in CameraView view )
+		{
+			base.PlaceViewModel( camera, in view );
+			ViewModel?.GetComponent<ReHeldModel>()?.Advance();
+		}
+
+		protected override void Think()
+		{
+			base.Think();
+			WorldModel?.GetComponent<ReHeldModel>()?.Advance();
+			ViewModel?.GetComponent<ReHeldModel>()?.Advance();
 		}
 
 		protected override void OnShootEffects( ShotEffect effect )

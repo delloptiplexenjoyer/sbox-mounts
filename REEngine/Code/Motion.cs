@@ -9,12 +9,29 @@ namespace REEngine
 	{
 		internal string Bone;
 		internal Vector3[] Frames;
+		internal Vector3[] Equip;
+		int jointHash;
+
+		internal static Vector3 Sample( Vector3[] frames, float seconds )
+		{
+			float f = seconds * 60;
+			if ( frames == null || !(f >= 0 && f < frames.Length - 1) ) return Vector3.Zero;
+			int i = (int)f;
+			return frames[i] + (frames[i + 1] - frames[i]) * (f - i);
+		}
 
 		internal static bool Candidate( byte[] b ) => b != null && b.Length >= 56 &&
 			BitConverter.ToInt32( b, 0 ) == 524 && BitConverter.ToInt32( b, 4 ) == 0x74736c6d &&
 			BitConverter.ToInt32( b, 52 ) == 0x00700077;
 
 		internal static ReMotion Read( byte[] b, out string id )
+		{
+			var fire = Find( b, out id, null );
+			if ( fire != null ) fire.Equip = Find( b, out _, fire )?.Frames;
+			return fire;
+		}
+
+		static ReMotion Find( byte[] b, out string id, ReMotion fire )
 		{
 			id = null;
 			if ( !Candidate( b ) || b.Length > 524288 ) return null;
@@ -43,19 +60,29 @@ namespace REEngine
 				int a = Ptr( 0, list + j * 8, 128 );
 				if ( a < 0 || I( a ) != 492 || I( a + 4 ) != 0x20746f6d || S( a + 120 ) != 60 ) continue;
 				string clip = Name( Ptr( a, a + 88, 2 ) );
-				if ( !clip.StartsWith( id + "_", StringComparison.OrdinalIgnoreCase ) ||
-					!clip.EndsWith( "Shoot", StringComparison.OrdinalIgnoreCase ) ) continue;
+				if ( !clip.StartsWith( id + "_", StringComparison.OrdinalIgnoreCase ) ) continue;
+				if ( fire == null ? !clip.EndsWith( "Shoot", StringComparison.OrdinalIgnoreCase ) :
+					!clip.Contains( "_GetWep", StringComparison.OrdinalIgnoreCase ) ) continue;
 				int header = Ptr( a, a + 16, 16 ), tracks = S( a + 114 );
 				int table = Ptr( a, a + 24, tracks * 12 );
-				if ( header < 0 || table < 0 || tracks > 512 ) continue;
+				if ( (fire == null && header < 0) || table < 0 || tracks > 512 ) continue;
 				for ( int k = 0; k < tracks; k++ )
 				{
 					int row = table + k * 12, index = S( row );
 					if ( index == 0 || index >= S( a + 112 ) || (b[row + 2] & 1) == 0 ) continue;
-					int bones = Ptr( a, header, (index + 1) * 80 );
-					if ( bones < 0 ) continue;
-					string bone = Name( Ptr( a, bones + index * 80, 2 ) );
-					if ( !bone.StartsWith( "_", StringComparison.Ordinal ) ) continue;
+					// Later clips often omit the bone directory. Match the original track hash.
+					string bone = fire?.Bone;
+					if ( fire != null )
+					{
+						if ( fire.jointHash == 0 || I( row + 4 ) != fire.jointHash ) continue;
+					}
+					else
+					{
+						int bones = Ptr( a, header, (index + 1) * 80 );
+						if ( bones < 0 ) continue;
+						bone = Name( Ptr( a, bones + index * 80, 2 ) );
+						if ( !bone.StartsWith( "_", StringComparison.Ordinal ) ) continue;
+					}
 					int t = I( row + 8 );
 					if ( t < 128 || t > b.Length - a - 20 ) continue;
 					t += a;
@@ -73,7 +100,7 @@ namespace REEngine
 						for ( int f = start + 1; f <= end; f++ )
 							frames.Add( frames[start] + (delta - frames[start]) * ((float)(f - start) / (end - start)) );
 					}
-					return new ReMotion { Bone = bone, Frames = frames.ToArray() };
+					return new ReMotion { Bone = bone, jointHash = I( row + 4 ), Frames = frames.ToArray() };
 				}
 			}
 			return null;
