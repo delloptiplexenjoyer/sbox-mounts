@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Code/Pak.cs;../Code/Tex.cs" />
+    <Reference Include="Sandbox.Graphics" HintPath="$(SBOX_DIR)/bin/managed/Sandbox.Graphics.dll" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,89 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using REEngine;
+
+class Probe
+{
+	static void Check( bool ok )
+	{
+		if ( !ok ) throw new InvalidDataException( "Reader assertion failed" );
+	}
+
+	static void Fixture( bool compress )
+	{
+		byte[] data = new byte[72];
+		using var raw = new MemoryStream( data );
+		using var tex = new BinaryWriter( raw );
+		tex.Write( 0x00584554 );
+		tex.Write( 35 );
+		tex.Write( 0x00040004 );
+		tex.Write( 0x10010001 );
+		tex.Write( 98 );
+		raw.Position = 40;
+		tex.Write( 56L );
+		tex.Write( 16 );
+		tex.Write( 16 );
+		data[71] = 123;
+		using var payload = new MemoryStream();
+		if ( compress )
+		{
+			using var deflate = new DeflateStream( payload, CompressionMode.Compress, true );
+			deflate.Write( data );
+		}
+		else payload.Write( data );
+
+		using var pak = new MemoryStream();
+		using var writer = new BinaryWriter( pak );
+		writer.Write( 0x414b504b );
+		writer.Write( 4 );
+		writer.Write( 1 );
+		writer.Write( 0 );
+		writer.Write( 123L );
+		writer.Write( 64L );
+		writer.Write( payload.Length );
+		writer.Write( 72L );
+		writer.Write( compress ? 1025L : 1024L );
+		writer.Write( 0L );
+		writer.Write( payload.ToArray() );
+		pak.Position = 0;
+		var entry = PakEntry.Index( "fixture", pak ).Single();
+		var t = Tex.Parse( entry.Read( pak, 56 ), entry.Length );
+		Check( t != null && t.Size == 16 && t.Offset == 56 );
+		Check( entry.Read( pak, 72 ).SequenceEqual( data ) );
+		Check( Tex.Parse( data, 71 ) == null && Tex.Parse( new byte[7], 7 ) == null );
+		data[40] = 0;
+		Check( Tex.Parse( data, 72 ) == null );
+		pak.SetLength( pak.Length - 1 );
+		pak.Position = 0;
+		Check( PakEntry.Index( "fixture", pak ).Count == 0 );
+		pak.SetLength( 18 );
+		pak.Position = 0;
+		Check( PakEntry.Index( "fixture", pak ).Count == 0 );
+	}
+
+	static void Main( string[] args )
+	{
+		Fixture( false );
+		Fixture( true );
+		Console.WriteLine( "Fixtures passed" );
+		foreach ( var path in args )
+		{
+			using var file = File.OpenRead( path );
+			var entries = PakEntry.Index( path, file );
+			int count = 0;
+			long bytes = 0;
+			foreach ( var entry in entries )
+			{
+				var tex = Tex.Parse( entry.Read( file, 56 ), entry.Length );
+				if ( tex == null ) continue;
+				if ( count == 0 ) Console.WriteLine( $"First: {entry.Hash:x16} {tex.Width}x{tex.Height} {(int)tex.Format}" );
+				Check( entry.Read( file, tex.Offset + tex.Size ) != null );
+				count++;
+				bytes += tex.Size;
+			}
+			Console.WriteLine( $"{Path.GetFileName( path )}: {entries.Count} entries, {count} 2D textures, {bytes} pixel bytes" );
+		}
+	}
+}

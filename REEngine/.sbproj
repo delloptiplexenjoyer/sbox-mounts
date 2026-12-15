@@ -1,0 +1,15 @@
+{
+  "Title": "RE Engine",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "reengine",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "Mounts": [],
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}
