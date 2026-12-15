@@ -46,6 +46,12 @@ namespace REEngine
 				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ), visible, names );
 			EntityLoader.Register( context, visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
 				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ) );
+			foreach ( var pair in visible )
+			{
+				var model = pair.Value;
+				CreatureLoader.Register( context, names.Find( pair.Key, model.Label ), pair.Key,
+					model.Path, model.ReadMesh, model.ReadDirectory );
+			}
 			IsMounted = count > 0;
 			return Task.CompletedTask;
 		}
@@ -187,6 +193,20 @@ namespace REEngine
 				Label = label;
 				this.materials = materials;
 				Flags = ResourceFlags.NeverRagdoll;
+			}
+
+			internal byte[] ReadDirectory()
+			{
+				try
+				{
+					using var stream = Host.files.OpenRead( entry.Archive );
+					return stream == null ? null : entry.Read( stream, (int)Math.Min( entry.Length, 512 * 1024 ) );
+				}
+				catch ( Exception ex ) when ( ex is IOException || ex is InvalidDataException )
+				{
+					Log.Warning( $"Cannot inspect NPC candidate {entry.Hash:x16}: {ex.Message}" );
+					return null;
+				}
 			}
 
 			internal ReMesh ReadMesh()

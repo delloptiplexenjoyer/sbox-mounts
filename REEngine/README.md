@@ -58,6 +58,14 @@ The RE7 test registered 36 seats, 25 lights and 25 pickups, including installed 
 
 If new entities disappear or show checkerboards, check `logs/sbox.log` for `RE Engine entity`, `RE Engine prefab` and `RE Engine could not`. Live instances resolve models by mounted URL on startup. Loaded color maps and their materials stay cached until mount shutdown.
 
+## NPCs
+
+On a map with a navigation mesh (try Flatgrass), open **Spawn menu → NPCs → Resident Evil 7 biohazard**. Search for **Stalker**. Place one on clear ground, step back, and watch for pursuit. NPCs are hostile by default. The host controls wandering, line-of-sight checks, pursuit, contact damage and health.
+
+The shared reader checks numbered enemy mesh names from scene and prefab references and looks for recognizable combinations of skeleton nodes or wing materials. This is a heuristic. Unrecognized naming conventions and unsupported archive versions can leave the list empty. The RE7 archive test found 13 candidates including DLC and verified their geometry. In-game behavior is unverified.
+
+This first pass uses static poses and ground navigation, including for winged insects. It has no native animation playback, flight, ragdolls or original game AI. NPC names and gameplay values are assigned by the mount.
+
 ## Coverage
 
 - A Linux harness with the installed s&box assemblies, simulated Steam responses and real RE7 archives registered 2,481 base models, 4,243 DLC models and 35,517 textures. The spawn-menu flag check kept 3,616 unique model keys and hid 3,108 repeated listings. The geometry reader passed on every registered model. In-game spawning, rendering, physics and the Windows build still need verification.
