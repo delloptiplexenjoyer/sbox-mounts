@@ -15,14 +15,22 @@ namespace REEngine
 			"wp1140_magnum" => ("Magnum", new Vector3( 6.7f, 0.3f, 1.8f )),
 			"wp1030_shotgun" => ("ShotGun", new Vector3( 7.6f, 1.2f, 0.5f )),
 			"wp1230_pumpshotgun" => ("ShotGunP", new Vector3( 10.1f, 1.1f, 0.6f )),
-			"wp1330_chrisshotgun" => ("MachineGun", new Vector3( 9.2f, 0.4f, 1 )),
-			"wp1160_machinegun" => ("MachineGun", new Vector3( 9.8f, 0.5f, 1 )),
+			"wp1330_chrisshotgun" => ("ShotgunA", new Vector3( 8.2f, 0.4f, -1.4f )),
+			"wp1160_machinegun" => ("MachineGun", new Vector3( 9.6f, 0.3f, -0.6f )),
 			"wp1110_portablecannon" => ("Cannon", new Vector3( 11.7f, 1, 2.7f )),
 			"wp1000_gasburner" => ("Burner", new Vector3( 13.8f, 0.9f, 0.1f )),
 			"wp1380_hyperblaster" => ("HyperBlaster", new Vector3( 6, 0, 1.7f )),
 			"wp1381_blueblaster" => ("BlueBlaster", new Vector3( 6, 0, 1.7f )),
 			"wp1382_redblaster" => ("RedBlaster", new Vector3( 6, 0, 1.7f )),
 			_ => null
+		};
+
+		// Model-space correction for the supporting palm, carried by the animated grip.
+		internal override Vector3 SupportOffset( string name ) => name?.ToLowerInvariant() switch
+		{
+			"wp1330_chrisshotgun" => new Vector3( -0.9f, -1, -1.9f ),
+			"wp1160_machinegun" => new Vector3( 0.5f, 0.4f, -0.7f ),
+			_ => Vector3.Zero
 		};
 
 		public override long? SteamAppId => 418370;

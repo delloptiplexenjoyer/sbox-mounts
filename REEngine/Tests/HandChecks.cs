@@ -21,6 +21,12 @@ static class HandChecks
 		var second = game.HandProfile( "wp1210_Handgun" ).Value;
 		Check( first.Clip == second.Clip && first.Pivot != second.Pivot );
 		Check( game.HandProfile( "unknown" ) == null );
+		Check( game.SupportOffset( "wp1010_Handgun" ) == Vector3.Zero && first.Pivot.z == 1.7f );
+		var chris = game.HandProfile( "wp1330_ChrisShotgun" ).Value;
+		var machine = game.HandProfile( "wp1160_MachineGun" ).Value;
+		Check( chris.Clip == "ShotgunA" && machine.Clip == "MachineGun" );
+		Check( chris.Pivot.z < 0 && machine.Pivot.z < 0 );
+		Check( game.SupportOffset( "wp1330_ChrisShotgun" ) != game.SupportOffset( "wp1160_MachineGun" ) );
 		var center = new Vector3( 2, -3, 4 );
 		var offset = HandRig.GripOffset( center, first.Pivot );
 		Check( (offset + new Vector3( 2, -3, -4 ) - first.Pivot).Length < 0.0001f );
@@ -69,6 +75,11 @@ static class HandChecks
 		}
 		for ( int i = 0; i < 9300; i += 59 )
 			Check( HandClip.Read( data[..i], out _ ) == null );
+		Put( clip + 112, 61 | 65 << 16 );
+		Check( HandClip.Read( data, out _ ) == null );
+		for ( int i = 61; i < 65; i++ )
+			Put( clip + 8000 + 12 * i + 4, unchecked( (int)(i % 2 == 1 ? 0x98586f63u : 0xabb4fb8eu) ) );
+		Check( HandClip.Read( data, out _ ) != null );
 		Put( clip + 9012, int.MaxValue );
 		Check( HandClip.Read( data, out _ ) == null );
 	}

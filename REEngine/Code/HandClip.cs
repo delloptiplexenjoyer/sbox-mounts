@@ -54,10 +54,26 @@ namespace REEngine
 				throw new InvalidDataException();
 			}
 
+			// Some DLC clips append auxiliary channels after the complete player skeleton.
+			bool TrackCountValid( int clip )
+			{
+				int count = S( clip + 114 );
+				if ( count == 61 ) return true;
+				if ( count != 65 ) return false;
+				int table = Ptr( clip, clip + 24, count * 12 );
+				for ( int i = 61; i < count; i++ )
+				{
+					int row = table + i * 12;
+					if ( (uint)I( row + 4 ) != (i % 2 == 1 ? 0x98586f63u : 0xabb4fb8eu) ) return false;
+				}
+				return true;
+			}
+
 			internal HandClip Parse( out string key )
 			{
 				key = Name( Ptr( 0, 32, 2 ) );
-				if ( !key.StartsWith( "pl0000_", StringComparison.OrdinalIgnoreCase ) ) return null;
+				if ( !key.StartsWith( "pl0000_", StringComparison.OrdinalIgnoreCase ) &&
+					!key.Equals( "pl1000_ShotgunA", StringComparison.OrdinalIgnoreCase ) ) return null;
 				key = key.Substring( 7 );
 				int count = I( 48 );
 				Check( count > 0 && count <= 512 );
@@ -92,7 +108,7 @@ namespace REEngine
 					offsets[i] = Vec( row + 32 );
 				}
 				Check( result.Bones.ContainsKey( "R_Wep" ) && result.Bones.ContainsKey( "R_Hand" ) &&
-					result.Bones.ContainsKey( "L_Hand" ) && S( clip + 114 ) == 61 );
+					result.Bones.ContainsKey( "L_Hand" ) && TrackCountValid( clip ) );
 				int table = Ptr( clip, clip + 24, 61 * 12 );
 				for ( int i = 0; i < 61; i++ )
 				{

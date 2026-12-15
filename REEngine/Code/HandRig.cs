@@ -12,7 +12,7 @@ namespace REEngine
 		internal sealed class Source
 		{
 			internal HandClip Clip;
-			internal Vector3 Pivot;
+			internal Vector3 Pivot, SupportOffset;
 			internal Func<string, (ReMesh.HandSkin skin, Model model)> Build;
 		}
 
@@ -45,7 +45,7 @@ namespace REEngine
 		readonly HandClip clip;
 		readonly GameObject body, rightHand, leftHand;
 		readonly V origin;
-		readonly Vector3 grip;
+		readonly Vector3 grip, supportOffset;
 		readonly Vector3 wrist = new Vector3( 14, -5, -5 );
 		float started;
 		int current;
@@ -58,6 +58,7 @@ namespace REEngine
 			body = view.Renderer.GameObject;
 			// Undo prop centering before applying the model's wrist-relative pivot.
 			grip = GripOffset( view.MeshCenter, source.Pivot );
+			supportOffset = source.SupportOffset;
 			var r = source.Build( "R" );
 			var l = source.Build( "L" );
 			right = r.skin;
@@ -85,7 +86,8 @@ namespace REEngine
 		{
 			rightHand.LocalPosition = wrist + View( right.Motion.Translation ) * 39.370079f;
 			rightHand.LocalRotation = Turn( right.Motion );
-			leftHand.LocalPosition = wrist + View( left.Motion.Translation ) * 39.370079f;
+			leftHand.LocalPosition = wrist + View( left.Motion.Translation ) * 39.370079f
+				+ rightHand.LocalRotation * supportOffset;
 			leftHand.LocalRotation = Turn( left.Motion );
 			body.LocalPosition = rightHand.LocalPosition + rightHand.LocalRotation * grip;
 			body.LocalRotation = rightHand.LocalRotation * Rotation.FromYaw( 180 );

@@ -10,6 +10,7 @@ namespace REEngine
 {
 	public abstract class ReMount : BaseGameMount
 	{
+		internal virtual Vector3 SupportOffset( string name ) => Vector3.Zero;
 		internal virtual (string Clip, Vector3 Pivot)? HandProfile( string name ) => null;
 		readonly List<string> rigPaths = new();
 		readonly List<string> jointPaths = new();
@@ -65,6 +66,7 @@ namespace REEngine
 					{
 						Clip = clip,
 						Pivot = profile.Pivot,
+						SupportOffset = SupportOffset( candidate.Item2 ),
 						Build = side =>
 						{
 							var loader = side == "R" ? r : l;
