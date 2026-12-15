@@ -97,7 +97,13 @@ Open **Spawn menu → Weapons → Resident Evil 7 biohazard** and select **Handg
 
 All profiles share the same weapon rules. Only recognized names like `wp1010_Handgun` qualify. Opaque IDs, broken variants and loose accessories are skipped. The mount prefers the base game when DLC repeats a name. The RE7 archive check found 25 entries with DLC enabled. Your selection depends on installed content.
 
-The reader supports one rigid translation track from compatible MOTLIST 524 / MOT 492 equip and firing clips. RE7 archive tests matched both clips for IDs 1010, 1140, 1160, 1230 and 1340. Try PumpShotgun 1230 and watch the moving piece during equip. The log prints `RE motion applied` when the joint first moves. Other models stay in their resting pose. Full character rigs, rotational tracks, original sounds and reload animations remain unsupported.
+The reader supports one rigid translation track from compatible MOTLIST 524 / MOT 492 equip and firing clips. RE7 archive tests matched both clips for IDs 1010, 1140, 1160, 1230 and 1340. Try PumpShotgun 1230 and watch the moving piece during equip. The log prints `RE motion applied` when the joint first moves. These moving pieces are independent of the first-person hand rig.
+
+### First-person hands
+
+For RE7, try Handgun 1010 or PumpShotgun 1230 in first person. The mount reads both hand meshes and their skin weights from the installed game. It decodes 61-bone player action clips, animates the hands and attaches the model to the right-hand weapon bone. Look for `RE hands ready` in the log. The starting pose is held between attacks. The original prop remains available when there is no matching rig.
+
+The RE7 archive test matched 11 player clips to 14 distinct entries. Some variants share a pose. Grip offsets are estimated, and helper bones follow their nearest animated ancestors. There is no full sleeve, reload sequence or imported third-person player animation. The rig needs in-game visual testing. Additional games can map compatible clips by overriding `HandProfile` in their game folder.
 
 The gameplay profiles approximate the game in Sandbox with unlimited ammo. Standard and rapid attacks use Sandbox traces, shotguns use a spread, and close attacks use short traces. The burner, staple gun and blasters have moving effects. Portable Cannon 1110 uses fire on primary attack and acid on secondary attack, with mounted projectile meshes when available. These are direct-hit effects without persistent status or splash damage. Test in single-player or as host. Custom projectiles use Sandbox hit detection and damage handling. Their visual effects lack remote-client replication. The first attack logs the spread and view model. Look for `RE motion` during clip playback and `RE flight` at projectile impact or expiry. In-game placement and combat still need testing.
 

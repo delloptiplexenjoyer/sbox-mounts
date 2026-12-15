@@ -1,0 +1,49 @@
+using System;
+using System.IO;
+using System.Text;
+using REEngine;
+
+static class HandChecks
+{
+	static void Check( bool valid )
+	{
+		if ( !valid ) throw new InvalidDataException( "Hand clip regression" );
+	}
+
+	internal static void Run()
+	{
+		// Synthetic two-frame rig. Bone 1 inherits the animated root transform.
+		var data = new byte[12288];
+		void Put( int at, int value ) => BitConverter.GetBytes( value ).CopyTo( data, at );
+		void Float( int at, float value ) => Put( at, BitConverter.SingleToInt32Bits( value ) );
+		void Name( int at, string value ) => Encoding.Unicode.GetBytes( value ).CopyTo( data, at );
+		const int clip = 112, bones = 256;
+		Put( 0, 524 ); Put( 4, 0x74736c6d ); Put( 16, 96 ); Put( 32, 52 );
+		Put( 48, 1 ); Name( 52, "pl0000_Test" ); Put( 96, clip );
+		Put( clip, 492 ); Put( clip + 4, 0x20746f6d ); Put( clip + 16, 128 );
+		Put( clip + 24, 8000 ); Put( clip + 88, 160 ); Name( clip + 160, "pl0000_Test_AimShoot" );
+		Float( clip + 96, 1 ); Put( clip + 112, 61 | 61 << 16 ); Put( clip + 120, 60 );
+		Put( clip + 128, bones );
+		for ( int i = 0; i < 61; ++i )
+		{
+			int row = clip + bones + i * 80, name = 5200 + 32 * i;
+			Put( row, name );
+			Name( clip + name, i switch { 0 => "R_Hand", 1 => "R_Wep", 2 => "L_Hand", 3 => "R_IndexF2", _ => $"joint{i}" } );
+			if ( i != 0 ) Put( row + 8, bones );
+			Float( row + 32, 1 );
+			int track = clip + 8000 + i * 12;
+			Put( track, i | 2 << 16 ); Put( track + 8, i == 0 ? 9000 : 9040 );
+		}
+		Put( clip + 9000, 0x2c0112 ); Put( clip + 9004, 2 ); Put( clip + 9008, 9100 );
+		Put( clip + 9012, 9200 ); data[clip + 9101] = 1; Float( clip + 9220, 0.7071068f );
+		Put( clip + 9040, 0x243112 ); Put( clip + 9044, 1 ); Put( clip + 9052, 9300 );
+		var result = HandClip.Read( data, out string key );
+		Check( result != null && key == "Test" && result.Poses.Length == 2 );
+		Check( result.Poses[0][result.Anchor].Translation.X == 2 );
+		Check( Math.Abs( result.Poses[1][result.Anchor].Translation.Y - 1 ) < 0.001f );
+		for ( int i = 0; i < 9300; i += 59 )
+			Check( HandClip.Read( data[..i], out _ ) == null );
+		Put( clip + 9012, int.MaxValue );
+		Check( HandClip.Read( data, out _ ) == null );
+	}
+}

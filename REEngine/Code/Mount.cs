@@ -10,7 +10,10 @@ namespace REEngine
 {
 	public abstract class ReMount : BaseGameMount
 	{
+		internal virtual string HandProfile( string name ) => null;
+		readonly List<string> rigPaths = new();
 		readonly List<string> jointPaths = new();
+		readonly Dictionary<string, HandClip> handClips = new( StringComparer.OrdinalIgnoreCase );
 		readonly Dictionary<string, ReMotion> motions = new( StringComparer.OrdinalIgnoreCase );
 		BaseFileSystem files;
 		readonly List<string> dlc = new();
@@ -49,6 +52,31 @@ namespace REEngine
 			var candidates = visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
 				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ).ToArray();
 			EntityLoader.Register( context, candidates );
+			var right = candidates.FirstOrDefault( c => c.Item2 == "pl0010" );
+			var left = candidates.FirstOrDefault( c => c.Item2 == "pl0020" );
+			if ( right.Item2 != null && left.Item2 != null && visible.TryGetValue( right.Key, out var r ) &&
+				visible.TryGetValue( left.Key, out var l ) )
+			{
+				foreach ( var candidate in candidates )
+				{
+					string key = HandProfile( candidate.Item2 );
+					if ( key == null || !handClips.TryGetValue( key, out var clip ) ) continue;
+					HandRig.Register( candidate.Path, new HandRig.Source
+					{
+						Clip = clip,
+						Build = side =>
+						{
+							var loader = side == "R" ? r : l;
+							var mesh = loader.ReadMesh();
+							var skin = new ReMesh.HandSkin( mesh, clip, side );
+							skin.Apply( clip.Poses[0], clip.Poses[0][clip.Anchor].Translation );
+							skin.Buffer = new Mesh();
+							return (skin, mesh.Build( loader.Resolve, BindColor, skin.Buffer ));
+						}
+					} );
+					rigPaths.Add( candidate.Path );
+				}
+			}
 			var pieces = new Dictionary<ulong, (ReMotion, string, string)>();
 			foreach ( var candidate in candidates )
 			{
@@ -95,6 +123,12 @@ namespace REEngine
 						try
 						{
 							var header = entry.Read( stream, 56 );
+							if ( HandClip.Candidate( header ) && entry.Length <= 524288 )
+							{
+								var hands = HandClip.Read( entry.Read( stream, (int)entry.Length ), out string key );
+								if ( hands != null ) handClips.TryAdd( key, hands );
+								continue;
+							}
 							if ( ReMotion.Candidate( header ) && entry.Length <= 524288 )
 							{
 								var motion = ReMotion.Read( entry.Read( stream, (int)entry.Length ), out var id );
@@ -188,6 +222,9 @@ namespace REEngine
 			foreach ( var path in jointPaths ) ReJointPlayback.Forget( path );
 			jointPaths.Clear();
 			motions.Clear();
+			foreach ( var path in rigPaths ) HandRig.Forget( path );
+			rigPaths.Clear();
+			handClips.Clear();
 			lock ( colors ) colors.Clear();
 			base.Shutdown();
 		}

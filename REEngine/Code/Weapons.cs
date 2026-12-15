@@ -74,7 +74,7 @@ namespace REEngine
 			}
 		}
 
-		GameObject Template( GameObject root, string name, Vector3 offset, float extent )
+		GameObject Template( GameObject root, string name, Vector3 offset, float extent, Vector3 center )
 		{
 			var template = new GameObject( root, false, name );
 			var body = new GameObject( template, true, "Body" );
@@ -83,6 +83,8 @@ namespace REEngine
 			body.LocalRotation = Rotation.FromYaw( 180 );
 			var visual = template.Components.Create<ReHeldModel>();
 			visual.Renderer = body.Components.Create<SkinnedModelRenderer>();
+			if ( name == "View" ) visual.RigPath = modelPath;
+			visual.MeshCenter = center;
 			visual.Close = style == Style.Close;
 			var tip = new GameObject( template, true, "Effect" );
 			tip.LocalPosition = offset + Vector3.Forward * extent;
@@ -138,8 +140,8 @@ namespace REEngine
 				item.FlamePath = flamePath;
 				item.AcidPath = acidPath;
 				item.Configure();
-				item.ViewModelPrefab = Template( root, "View", new Vector3( 12 + size.x, -6, -5 ), size.x );
-				item.WorldModelPrefab = Template( root, "Held", Vector3.Forward * (size.x * 0.45f), size.x );
+				item.ViewModelPrefab = Template( root, "View", new Vector3( 12 + size.x, -6, -5 ), size.x, mesh.Center );
+				item.WorldModelPrefab = Template( root, "Held", Vector3.Forward * (size.x * 0.45f), size.x, mesh.Center );
 			}
 			return prefab = builder.Create();
 		}
@@ -213,11 +215,24 @@ namespace REEngine
 		[Property] public bool Close { get; set; }
 		[Property] public PointLight Flash { get; set; }
 		float flashEnd;
+		[Property] public string RigPath { get; set; }
+		[Property] public Vector3 MeshCenter { get; set; }
+		HandRig rig;
+		bool initialized;
 		ReJointPlayback joint;
+
+		void PrepareHands()
+		{
+			if ( initialized ) return;
+			initialized = true;
+			rig = HandRig.Create( this );
+		}
 
 		internal void Play()
 		{
 			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
+			PrepareHands();
+			rig?.Play();
 			joint?.Begin( false );
 			flashEnd = Time.Now + 0.05f;
 			if ( Flash.IsValid() ) Flash.Enabled = true;
@@ -226,6 +241,8 @@ namespace REEngine
 		internal void Advance()
 		{
 			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
+			PrepareHands();
+			rig?.Advance();
 			joint?.Advance();
 			if ( Flash.IsValid() && Flash.Enabled && Time.Now >= flashEnd ) Flash.Enabled = false;
 		}

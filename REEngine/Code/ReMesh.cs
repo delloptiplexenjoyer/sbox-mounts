@@ -7,11 +7,11 @@ using Sandbox;
 namespace REEngine
 {
 	// RE Engine 21041600. Only the first main LOD is used for static props.
-	internal sealed class ReMesh
+	internal sealed partial class ReMesh
 	{
 		internal readonly List<Vertex> Vertices = new();
 		internal readonly List<int> Indices = new();
-		internal Vector3 Min, Max;
+		internal Vector3 Min, Max, Center;
 		internal readonly List<(string Name, int Start, int Count)> Parts = new();
 		internal readonly HashSet<string> Names = new( StringComparer.OrdinalIgnoreCase );
 		readonly byte[] data;
@@ -79,7 +79,7 @@ namespace REEngine
 			}
 			Require( Vertices.Count >= 3 && Indices.Count >= 3 );
 			// Some assets have world-space pivots. Center the prop and its physics together.
-			var center = (Min + Max) * 0.5f;
+			var center = Center = (Min + Max) * 0.5f;
 			for ( int i = 0; i < Vertices.Count; i++ )
 			{
 				var vertex = Vertices[i];
@@ -246,10 +246,10 @@ namespace REEngine
 			return true;
 		}
 
-		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind )
+		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind, Mesh dynamicMesh = null )
 		{
 			var fallback = Material.Load( "materials/dev/gray_75.vmat" );
-			var mesh = new Mesh();
+			var mesh = dynamicMesh ?? new Mesh();
 			mesh.CreateVertexBuffer<Vertex>( Vertices.Count, Vertices );
 			mesh.CreateIndexBuffer( Indices.Count, Indices );
 			foreach ( var part in Parts )
@@ -257,6 +257,11 @@ namespace REEngine
 				string path = resolve( part.Name, Names );
 				var material = path == null ? null : bind( path );
 				mesh.AddSubMesh( material ?? fallback, part.Start, part.Count );
+			}
+			if ( dynamicMesh != null )
+			{
+				mesh.Bounds = new BBox( Vector3.One * -64, Vector3.One * 64 );
+				return Model.Builder.AddMesh( mesh ).Create();
 			}
 			mesh.Bounds = new BBox( Min, Max );
 			var halfSize = Vector3.Max( Max, new Vector3( 0.25f ) );

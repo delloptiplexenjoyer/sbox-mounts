@@ -92,6 +92,7 @@ class Probe
 	static void Main( string[] args )
 	{
 		MotionFixture();
+		HandChecks.Run();
 		Check( WeaponLoader.Classify( "wp1110_PortableCannon" ) == WeaponLoader.Style.Cannon );
 		Check( WeaponLoader.Classify( "wp1000_GasBurner" ) == WeaponLoader.Style.Flame );
 		Check( WeaponLoader.Classify( "wp1111_FlameBullet" ) == WeaponLoader.Style.None );
