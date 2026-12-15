@@ -15,6 +15,14 @@ static class HandChecks
 
 	internal static void Run()
 	{
+		var low = new Vector3( 9, -4, -16 );
+		var target = ReWeapon.FirstPersonTarget( low );
+		Check( target == new Vector3( 15, -4, -6 ) );
+		Check( ReWeapon.FirstPersonTarget( target ) == target );
+		var left = new Vector3( 18, 1, -15 );
+		var shift = target - low;
+		Check( left + shift - target == left - low );
+
 		// Distinct props can share a pose without sharing an authored origin.
 		var game = new RE7Mount();
 		var first = game.HandProfile( "wp1010_Handgun" ).Value;

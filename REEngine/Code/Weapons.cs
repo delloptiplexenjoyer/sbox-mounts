@@ -356,16 +356,6 @@ namespace REEngine
 			// Rebuild the nested configuration on the live inventory clone.
 			Configure();
 			base.OnEquipped();
-			if ( !IsProxy && Owner.IsValid() && !player.IsValid() )
-			{
-				player = Owner;
-				hideBody = player.HideBodyInFirstPerson;
-				showArms = player.ShowArmsInFirstPerson;
-				usePose = player.UseFirstPersonAnimation;
-				player.HideBodyInFirstPerson = false;
-				player.ShowArmsInFirstPerson = true;
-				player.UseFirstPersonAnimation = true;
-			}
 			// The pickup is a separate visual and must not obstruct the player's trace.
 			GetComponent<ModelRenderer>( true ).Enabled = false;
 			GetComponent<BoxCollider>( true ).Enabled = false;
@@ -374,8 +364,84 @@ namespace REEngine
 		PlayerController player;
 		bool hideBody, showArms, usePose;
 
+		float equippedAt;
+		SkinnedModelRenderer arms;
+		Transform rightOffset, leftOffset;
+		bool both;
+
+		internal static Vector3 FirstPersonTarget( Vector3 hold )
+		{
+			// Lift the grip into the lower part of the view and keep the wrists
+			// clear of the camera. Never move the eye or change the aim ray.
+			return new Vector3( Math.Clamp( hold.x, 15, 21 ),
+				Math.Clamp( hold.y, -6, -2 ), Math.Clamp( hold.z, -6, -4 ) );
+		}
+
+		protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
+		{
+			base.ModifyCamera( camera, ref view );
+			var owner = Owner;
+			if ( IsProxy || !owner.IsValid() || owner.ThirdPerson || camera.RenderExcludeTags.Has( "firstperson" ) )
+			{
+				RestorePlayer();
+				return;
+			}
+
+			if ( player != owner || (arms.IsValid() && arms != owner.Renderer) )
+			{
+				RestorePlayer();
+				player = owner;
+				equippedAt = Time.Now;
+				hideBody = player.HideBodyInFirstPerson;
+				showArms = player.ShowArmsInFirstPerson;
+				usePose = player.UseFirstPersonAnimation;
+			}
+			player.HideBodyInFirstPerson = false;
+			player.ShowArmsInFirstPerson = true;
+			player.UseFirstPersonAnimation = true;
+			view.ZNear = Math.Min( view.ZNear, 1f );
+
+			var renderer = player.Renderer;
+			if ( !renderer.IsValid() || !renderer.Animation.IsValid || Time.Now - equippedAt < 0.25f ) return;
+			if ( !arms.IsValid() )
+			{
+				if ( !renderer.TryGetBoneTransform( HoldBone, out var hold ) ||
+					!renderer.TryGetBoneTransform( "hand_R", out var right ) ) return;
+				var grip = view.Transform.ToLocal( hold );
+				var shift = FirstPersonTarget( grip.Position ) - grip.Position;
+				rightOffset = view.Transform.ToLocal( right );
+				rightOffset.Position += shift;
+				both = false;
+				if ( Handedness == WeaponHandedness.Both && renderer.TryGetBoneTransform( "hand_L", out var left ) )
+				{
+					both = true;
+					leftOffset = view.Transform.ToLocal( left );
+					leftOffset.Position += shift;
+				}
+				arms = renderer;
+				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE player arms {DisplayName} grip={grip.Position} shift={shift}" );
+			}
+
+			SetHand( "ik.hand_right", view.Transform.ToWorld( rightOffset ) );
+			if ( both ) SetHand( "ik.hand_left", view.Transform.ToWorld( leftOffset ) );
+		}
+
+		void SetHand( string key, Transform target )
+		{
+			var parameters = arms.Animation.Parameters;
+			parameters.TrySet( key, arms.WorldTransform.ToLocal( target ) );
+			parameters.TrySet( key + ".enabled", true );
+		}
+
 		void RestorePlayer()
 		{
+			if ( arms.IsValid() && arms.Animation.IsValid )
+			{
+				arms.Animation.Parameters.TrySet( "ik.hand_right.enabled", false );
+				if ( both ) arms.Animation.Parameters.TrySet( "ik.hand_left.enabled", false );
+			}
+			arms = null;
+			both = false;
 			if ( player.IsValid() )
 			{
 				player.HideBodyInFirstPerson = hideBody;
@@ -400,6 +466,7 @@ namespace REEngine
 		protected override void Think()
 		{
 			base.Think();
+			if ( player.IsValid() && player.ThirdPerson ) RestorePlayer();
 			WorldModel?.GetComponent<ReHeldModel>()?.Advance();
 		}
 
