@@ -37,13 +37,15 @@ namespace REEngine
 		};
 
 		readonly string modelPath, title;
+		readonly Func<ReMesh> readMesh;
 		readonly Kind kind;
 		readonly int amount;
 		PrefabFile prefab;
 
-		EntityLoader( string modelPath, string title, Kind kind, int amount )
+		EntityLoader( string modelPath, string title, Kind kind, int amount, Func<ReMesh> readMesh )
 		{
 			this.modelPath = modelPath;
+			this.readMesh = readMesh;
 			this.title = title;
 			this.kind = kind;
 			this.amount = amount;
@@ -62,7 +64,7 @@ namespace REEngine
 			return null;
 		}
 
-		internal static void Register( MountContext context, IEnumerable<(ulong Hash, string Label, string Path)> models )
+		internal static void Register( MountContext context, IEnumerable<(ulong Hash, string Label, string Path, Func<ReMesh> Read)> models )
 		{
 			var labels = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 			var counts = new Dictionary<string, int>();
@@ -77,31 +79,42 @@ namespace REEngine
 				// Asset paths must stay stable when another DLC adds a variant.
 				string slug = rule.Title.Replace( ' ', '_' ).ToLowerInvariant() + $"_{model.Hash:x16}";
 				context.Add( ResourceType.PrefabFile, $"entities/items/{slug}.prefab",
-					new EntityLoader( model.Path, title, rule.Behavior, rule.Amount ) );
+					new EntityLoader( model.Path, title, rule.Behavior, rule.Amount, model.Read ) );
 			}
 		}
 
 		protected override object Load()
 		{
-			var model = Model.Load( modelPath );
-			if ( model == null || model.IsError ) return null;
+			if ( prefab != null && !prefab.IsError ) return prefab;
+			try { return CreatePrefab( readMesh() ); }
+			catch ( Exception ex )
+			{
+				Log.Warning( $"RE Engine prefab {Path} failed for {modelPath}: {ex}" );
+				return null;
+			}
+		}
+
+		PrefabFile CreatePrefab( ReMesh geometry )
+		{
 			var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title )
 				.WithMetadata( "PreviewModel", modelPath ).WithMetadata( "Group", Host.Title );
 			using ( builder.Scope() )
 			{
 				Game.ActiveScene.Enabled = false;
 				var root = new GameObject( true, title );
-				root.Components.Create<ModelRenderer>().Model = model;
-				root.Components.Create<ModelCollider>().Model = model;
+				root.Components.Create<ModelRenderer>();
+				root.Components.Create<ReEntityModel>().ModelPath = modelPath;
+				var half = Vector3.Max( geometry.Max, new Vector3( 0.25f ) );
+				root.Components.Create<BoxCollider>().Scale = half * 2;
 				root.Components.Create<Rigidbody>();
-				var half = model.Bounds.Size * 0.5f;
 				switch ( kind )
 				{
-					case Kind.Seat: AddSeat( root, half ); break;
+					case Kind.Seat: AddSeat( root, half, geometry.SeatYaw() ); break;
 					case Kind.Light: AddLight( root, half ); break;
 					case Kind.Health:
 						// HealthPickup is provided by Sandbox and may be absent in custom games.
-						var pickup = Game.TypeLibrary.GetType<Component>( "HealthPickup" );
+						root.Components.Create<ReHealthUse>().Amount = amount;
+						var pickup = Game.TypeLibrary.GetType<Component>( "HealthPickup", true );
 						if ( pickup?.GetProperty( "HealthGive" ) != null )
 						{
 							var component = root.Components.Create( pickup );
@@ -122,17 +135,22 @@ namespace REEngine
 			return marker;
 		}
 
-		static void AddSeat( GameObject root, Vector3 half )
+		static void AddSeat( GameObject root, Vector3 half, float yaw )
 		{
 			var chair = root.Components.Create<BaseChair>();
+			var facing = Rotation.FromYaw( yaw );
 			var seat = Vector3.Up * (Math.Min( 18, half.z * 1.6f ) - half.z);
 			chair.SeatPosition = Marker( root, "Seat", seat );
 			chair.EyePosition = Marker( root, "Eyes", seat + Vector3.Up * 40 );
+			chair.SeatPosition.LocalRotation = facing;
+			chair.EyePosition.LocalRotation = facing;
+			float depth = Math.Abs( yaw ) == 90 ? half.y : half.x;
+			float width = Math.Abs( yaw ) == 90 ? half.x : half.y;
 			chair.ExitPoints = new[]
 			{
-				Marker( root, "Front", Vector3.Forward * (half.x + 24) - Vector3.Up * half.z ),
-				Marker( root, "Left", Vector3.Left * (half.y + 24) - Vector3.Up * half.z ),
-				Marker( root, "Right", Vector3.Right * (half.y + 24) - Vector3.Up * half.z )
+				Marker( root, "Front", facing.Forward * (depth + 24) - Vector3.Up * half.z ),
+				Marker( root, "Left", facing.Left * (width + 24) - Vector3.Up * half.z ),
+				Marker( root, "Right", facing.Right * (width + 24) - Vector3.Up * half.z )
 			};
 		}
 

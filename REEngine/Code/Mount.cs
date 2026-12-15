@@ -45,7 +45,7 @@ namespace REEngine
 			foreach ( var path in dlc.OrderBy( p => p, StringComparer.OrdinalIgnoreCase ) )
 				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ), visible, names );
 			EntityLoader.Register( context, visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
-				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path) ) );
+				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ) );
 			IsMounted = count > 0;
 			return Task.CompletedTask;
 		}
@@ -119,6 +119,44 @@ namespace REEngine
 			return textures.Count + models.Count;
 		}
 
+		// Keep the generated GPU resources reachable for the whole mount session.
+		// A preview scene can disappear while a spawned object still uses the same mesh.
+		readonly Dictionary<string, (Texture Texture, Material Material)> colors = new();
+
+		Material BindColor( string path )
+		{
+			lock ( colors )
+			{
+				if ( colors.TryGetValue( path, out var cached ) &&
+					!cached.Texture.IsError && !cached.Material.IsError ) return cached.Material;
+			}
+
+			// Resource loads can re-enter mount code, so keep them outside the lock.
+			var texture = Texture.Load( path, true );
+			if ( texture == null || texture.IsError )
+			{
+				Log.Warning( $"RE Engine could not load color texture {path}" );
+				return null;
+			}
+			var material = Material.Create( $"re_{Ident}_{System.IO.Path.GetFileNameWithoutExtension( path )}", "simple_color", true );
+			if ( material == null || material.IsError ) return null;
+			material.Attributes.Set( "NeedsLightProbe", true );
+			material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+			if ( !material.Set( "g_tColor", texture ) )
+			{
+				Log.Warning( $"RE Engine could not bind {path} to g_tColor" );
+				return null;
+			}
+			lock ( colors ) colors[path] = (texture, material);
+			return material;
+		}
+
+		protected override void Shutdown()
+		{
+			lock ( colors ) colors.Clear();
+			base.Shutdown();
+		}
+
 		sealed class ModelLoader : ResourceLoader<ReMount>
 		{
 			readonly PakEntry entry;
@@ -151,14 +189,18 @@ namespace REEngine
 				Flags = ResourceFlags.NeverRagdoll;
 			}
 
+			internal ReMesh ReadMesh()
+			{
+				using var stream = Host.files.OpenRead( entry.Archive );
+				if ( stream == null ) throw new IOException( $"Missing {entry.Archive}" );
+				return new ReMesh( entry.Read( stream, (int)entry.Length ) );
+			}
+
 			protected override object Load()
 			{
 				try
 				{
-					using var stream = Host.files.OpenRead( entry.Archive );
-					if ( stream == null ) return null;
-					var data = entry.Read( stream, (int)entry.Length );
-					return new ReMesh( data ).Build( Resolve, message => Log.Warning( message ) );
+					return ReadMesh().Build( Resolve, Host.BindColor );
 				}
 				catch ( Exception ex ) when ( ex is IOException || ex is InvalidDataException )
 				{
@@ -194,7 +236,7 @@ namespace REEngine
 				if ( current == null || current.Width != tex.Width || current.Height != tex.Height ||
 					current.Offset != tex.Offset || current.Format != tex.Format ) return null;
 				return Texture.Create( tex.Width, tex.Height, tex.Format )
-					.WithData<byte>( data.AsSpan( tex.Offset, tex.Size ) ).Finish();
+					.WithName( Path ).WithData<byte>( data.AsSpan( tex.Offset, tex.Size ) ).Finish();
 			}
 		}
 	}

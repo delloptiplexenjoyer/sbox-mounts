@@ -54,6 +54,17 @@ static class MeshChecks
 			throw new Exception( "Material remap failed" );
 		if ( mesh.Vertices.Count != 3 || mesh.Indices.Count != 3 || Math.Abs( mesh.Max.z - 19.685f ) > 0.001f )
 			throw new Exception( "Triangle conversion failed" );
+		// A backrest on either horizontal axis must face the sitter away from it.
+		mesh.Min = new Vector3( -12, -12, -20 );
+		mesh.Max = -mesh.Min;
+		foreach ( var (back, yaw) in new[] { (Vector3.Forward, 180f), (Vector3.Backward, 0f),
+			(Vector3.Left, -90f), (Vector3.Right, 90f) } )
+		{
+			mesh.Vertices.Clear();
+			mesh.Vertices.Add( new Sandbox.Vertex( back * 12 + Vector3.Up * 20 ) );
+			mesh.Vertices.Add( new Sandbox.Vertex( -back * 12 ) );
+			if ( mesh.SeatYaw() != yaw ) throw new Exception( "Backrest direction failed" );
+		}
 		Reject( new byte[16] );
 		data[516] = 3;
 		Reject( data );

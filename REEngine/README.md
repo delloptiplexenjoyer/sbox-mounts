@@ -48,13 +48,15 @@ On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a
 
 Enable the mount, open **Sandbox → Spawn menu → Entities**, then select the mounted game. The Models tab still spawns ordinary props. Try **Office Chair**, **Lamp**, and **Herb** in Entities.
 
-- Seats use Sandbox's chair component. Press Use to sit. Seat height and exit positions are estimated from the model bounds.
+- Seats use Sandbox's chair component. Press Use to sit. The importer estimates facing from the upper edge of the backrest and rotates the seat, camera and exits together. Unusual shapes may need adjustment.
 - Lights use movable point lights, including flashlight models.
-- Health pickups use Sandbox's HealthPickup component when present. Try touching one while below full health. Food gives 10 HP, medicine and herbs 25, and first aid kits 50. Other game modes without this component get physics props.
+- Health pickups work on contact in Sandbox while injured. In solo play or as the host, look at a pickup and press Use to heal. The tooltip reports full health when no healing is needed. Food gives 10 HP, medicine and herbs 25, and first aid kits 50. Other game modes need compatible player health properties for Use and a HealthPickup component for contact pickups.
 
 All profiles share the same discovery rules. The mount reads mesh references from compatible SCN and PFB resource tables, then falls back to material labels. It builds new Sandbox prefabs for recognized objects. Original scripts, scene layouts and NPC behavior are outside this implementation.
 
 The RE7 test registered 36 seats, 25 lights and 25 pickups, including installed DLC. All 86 reference mounted models. Synthetic archives passed registration across the ten profiles. Only RE7 was checked with real game data. Other archive or mesh versions may prevent discovery. In-game interactions and network play still need verification.
+
+If new entities disappear or show checkerboards, check `logs/sbox.log` for `RE Engine entity`, `RE Engine prefab` and `RE Engine could not`. Live instances resolve models by mounted URL on startup. Loaded color maps and their materials stay cached until mount shutdown.
 
 ## Coverage
 

@@ -176,35 +176,36 @@ namespace REEngine
 			return Vertices.Count - 1;
 		}
 
-		static Material ColorMaterial( string path, Action<string> warn )
+		// The backrest occupies one edge above the seat. Use its bounds to avoid
+		// bias from uneven tessellation. Symmetric stools keep their authored yaw.
+		internal float SeatYaw()
 		{
-			var texture = Texture.Load( path, true );
-			if ( texture == null || texture.IsError )
+			var low = Max;
+			var high = Min;
+			foreach ( var vertex in Vertices )
 			{
-				warn( $"RE Engine could not load {path}" );
-				return null;
+				if ( vertex.Position.z < Max.z * 0.85f ) continue;
+				low = Vector3.Min( low, vertex.Position );
+				high = Vector3.Max( high, vertex.Position );
 			}
-			var material = Material.Create( path + ".vmat", "simple_color", true );
-			material.Attributes.Set( "NeedsLightProbe", true );
-			material.Attributes.Set( "UsesBakedLightingFromProbe", true );
-			if ( material.Set( "g_tColor", texture ) ) return material;
-			warn( $"RE Engine could not bind {path} to g_tColor" );
-			return null;
+			float x = (low.x + high.x) / Math.Max( 0.01f, 2 * Max.x );
+			float y = (low.y + high.y) / Math.Max( 0.01f, 2 * Max.y );
+			if ( Math.Max( Math.Abs( x ), Math.Abs( y ) ) < 0.2f ) return 0;
+			if ( Math.Abs( y ) > Math.Abs( x ) ) return y > 0 ? -90 : 90;
+			return x > 0 ? 180 : 0;
 		}
 
-		internal Model Build( Func<string, ICollection<string>, string> resolve, Action<string> warn )
+		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind )
 		{
 			var fallback = Material.Load( "materials/dev/gray_75.vmat" );
-			var bound = new Dictionary<string, Material>();
 			var mesh = new Mesh();
 			mesh.CreateVertexBuffer<Vertex>( Vertices.Count, Vertices );
 			mesh.CreateIndexBuffer( Indices.Count, Indices );
 			foreach ( var part in Parts )
 			{
 				string path = resolve( part.Name, Names );
-				if ( path != null && !bound.ContainsKey( path ) )
-					bound[path] = ColorMaterial( path, warn ) ?? fallback;
-				mesh.AddSubMesh( path == null ? fallback : bound[path], part.Start, part.Count );
+				var material = path == null ? null : bind( path );
+				mesh.AddSubMesh( material ?? fallback, part.Start, part.Count );
 			}
 			mesh.Bounds = new BBox( Min, Max );
 			var halfSize = Vector3.Max( Max, new Vector3( 0.25f ) );
