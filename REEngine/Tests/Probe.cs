@@ -63,8 +63,34 @@ class Probe
 		Check( PakEntry.Index( "fixture", pak ).Count == 0 );
 	}
 
+	static void MotionFixture()
+	{
+		var data = new byte[768];
+		void Put( int at, int value ) => BitConverter.GetBytes( value ).CopyTo( data, at );
+		void Name( int at, string value ) => System.Text.Encoding.Unicode.GetBytes( value ).CopyTo( data, at );
+		Put( 0, 524 ); Put( 4, 0x74736c6d ); Put( 16, 80 ); Put( 32, 52 );
+		Put( 48, 1 ); Name( 52, "wp9999" ); Put( 80, 96 );
+		Put( 96, 492 ); Put( 100, 0x20746f6d ); Put( 112, 256 ); Put( 120, 128 );
+		Put( 184, 192 ); Put( 208, 0x10002 ); Put( 216, 60 );
+		Put( 224, 0x10001 ); Put( 232, 144 ); Put( 240, 0x2000f2 );
+		Put( 244, 2 ); Put( 248, 480 ); Put( 252, 496 );
+		Name( 288, "wp9999_Shoot" ); Put( 352, 272 ); Put( 448, 448 );
+		Name( 544, "_01" ); data[577] = 2; Put( 612, BitConverter.SingleToInt32Bits( 0.1f ) );
+		var clip = ReMotion.Read( data, out var id );
+		Check( id == "wp9999" && clip?.Bone == "_01" && clip.Frames.Length == 3 );
+		Check( Math.Abs( clip.Frames[1].x + 1.968504f ) < 0.001f );
+		for ( int i = 0; i < 616; i++ ) Check( ReMotion.Read( data.Take( i ).ToArray(), out _ ) == null );
+		Put( 252, int.MaxValue );
+		Check( ReMotion.Read( data, out _ ) == null );
+	}
+
 	static void Main( string[] args )
 	{
+		MotionFixture();
+		Check( WeaponLoader.Classify( "wp1110_PortableCannon" ) == WeaponLoader.Style.Cannon );
+		Check( WeaponLoader.Classify( "wp1000_GasBurner" ) == WeaponLoader.Style.Flame );
+		Check( WeaponLoader.Classify( "wp1111_FlameBullet" ) == WeaponLoader.Style.None );
+		Check( WeaponLoader.Classify( "wp1381_BlueBlaster" ) == WeaponLoader.Style.Blue );
 		MeshChecks.Run();
 		MaterialChecks.Run();
 		EntityChecks.Run();

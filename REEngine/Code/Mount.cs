@@ -10,6 +10,7 @@ namespace REEngine
 {
 	public abstract class ReMount : BaseGameMount
 	{
+		readonly Dictionary<string, ReMotion> motions = new( StringComparer.OrdinalIgnoreCase );
 		BaseFileSystem files;
 		readonly List<string> dlc = new();
 
@@ -47,7 +48,20 @@ namespace REEngine
 			var candidates = visible.OrderBy( p => p.Value.Path.Contains( "/re_dlc_" ) ).ThenBy( p => p.Value.Label.StartsWith( "shmat_" ) ).ThenBy( p => p.Key )
 				.Select( p => (p.Key, names.Find( p.Key, p.Value.Label ), p.Value.Path, (Func<ReMesh>)p.Value.ReadMesh) ).ToArray();
 			EntityLoader.Register( context, candidates );
-			WeaponLoader.Register( context, candidates );
+			var pieces = new Dictionary<ulong, (ReMotion, string, string)>();
+			foreach ( var candidate in candidates )
+			{
+				var name = candidate.Item2;
+				if ( WeaponLoader.Classify( name ) == WeaponLoader.Style.None ||
+					!motions.TryGetValue( name.Substring( 0, name.IndexOf( '_' ) ), out var motion ) ) continue;
+				var source = visible[candidate.Key];
+				var body = new PieceLoader( source, motion.Bone, false );
+				var joint = new PieceLoader( source, motion.Bone, true );
+				context.Add( ResourceType.Model, $"motion/{candidate.Key:x16}_body.vmdl", body );
+				context.Add( ResourceType.Model, $"motion/{candidate.Key:x16}_joint.vmdl", joint );
+				pieces[candidate.Key] = (motion, body.Path, joint.Path);
+			}
+			WeaponLoader.Register( context, candidates, hash => pieces.TryGetValue( hash, out var result ) ? result : default );
 			foreach ( var pair in visible )
 			{
 				var model = pair.Value;
@@ -78,6 +92,12 @@ namespace REEngine
 						try
 						{
 							var header = entry.Read( stream, 56 );
+							if ( ReMotion.Candidate( header ) && entry.Length <= 524288 )
+							{
+								var motion = ReMotion.Read( entry.Read( stream, (int)entry.Length ), out var id );
+								if ( motion != null ) motions.TryAdd( id, motion );
+								continue;
+							}
 							if ( EntityNames.Supported( header ) && entry.Length <= 4 * 1024 * 1024 )
 							{
 								names.Read( entry.Read( stream, (int)entry.Length ) );
@@ -161,8 +181,30 @@ namespace REEngine
 
 		protected override void Shutdown()
 		{
+			motions.Clear();
 			lock ( colors ) colors.Clear();
 			base.Shutdown();
+		}
+
+		sealed class PieceLoader : ResourceLoader<ReMount>
+		{
+			readonly ModelLoader source;
+			readonly string bone;
+			readonly bool moving;
+
+			public PieceLoader( ModelLoader source, string bone, bool moving )
+			{
+				this.source = source;
+				this.bone = bone;
+				this.moving = moving;
+				Flags = ResourceFlags.DeveloperOnly | ResourceFlags.NeverRagdoll;
+			}
+
+			protected override object Load()
+			{
+				var mesh = source.ReadMesh();
+				return mesh.SelectRigid( bone, moving ) ? mesh.Build( source.Resolve, Host.BindColor ) : null;
+			}
 		}
 
 		sealed class ModelLoader : ResourceLoader<ReMount>

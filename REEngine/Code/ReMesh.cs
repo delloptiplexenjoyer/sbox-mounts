@@ -16,7 +16,7 @@ namespace REEngine
 		internal readonly HashSet<string> Names = new( StringComparer.OrdinalIgnoreCase );
 		readonly byte[] data;
 		readonly Dictionary<int, int> remap = new();
-		int positions, normals, uv, faces, vertexCount, indexCount;
+		int weights, positions, normals, uv, faces, vertexCount, indexCount;
 
 		static bool Fits( int offset, int size, int length ) =>
 			offset >= 0 && size >= 0 && offset <= length - size;
@@ -110,6 +110,7 @@ namespace REEngine
 				Require( Fits( offset, stride, size ) );
 				if ( kind == 0 && stride == 12 ) positions = start + offset;
 				if ( kind == 1 && stride == 8 ) normals = start + offset;
+				if ( kind == 4 && stride == 16 ) weights = start + offset;
 				if ( kind == 2 && stride == 4 ) uv = start + offset;
 				if ( offset > 0 ) positionEnd = Math.Min( positionEnd, start + offset );
 			}
@@ -193,6 +194,56 @@ namespace REEngine
 			if ( Math.Max( Math.Abs( x ), Math.Abs( y ) ) < 0.2f ) return 0;
 			if ( Math.Abs( y ) > Math.Abs( x ) ) return y > 0 ? -90 : 90;
 			return x > 0 ? 180 : 0;
+		}
+
+		// Split rigid triangles by the dominant joint. Preserve material ranges on both pieces.
+		internal bool SelectRigid( string bone, bool moving )
+		{
+			if ( weights == 0 || !Fits( weights, vertexCount * 16, faces ) ) return false;
+			int sk = Pointer( 48, 48 ), count = Int( sk + 4 );
+			if ( count < 1 || count > 256 || !Fits( sk + 48, 2 * count, data.Length ) ) return false;
+			int nodes = Short( 18 ), names = Pointer( 120, nodes * 8 );
+			if ( Int( sk ) < 1 || Int( sk ) > 4096 ) return false;
+			int ids = Pointer( 104, 2 * Int( sk ) );
+			int slot = -1;
+			for ( int i = 0; i < count; ++i )
+			{
+				int joint = Short( sk + 48 + 2 * i );
+				if ( joint >= Int( sk ) ) return false;
+				int node = Short( ids + 2 * joint );
+				if ( node >= nodes ) return false;
+				int at = Pointer( names + 8 * node, 1 );
+				if ( Fits( at, bone.Length + 1, data.Length ) && data[at + bone.Length] == 0 &&
+					Encoding.ASCII.GetString( data, at, bone.Length ) == bone ) slot = i;
+			}
+			if ( slot < 0 ) return false;
+			var mask = new bool[Vertices.Count];
+			foreach ( var pair in remap )
+			{
+				int at = weights + pair.Key * 16;
+				mask[pair.Value] = data[at] == slot && data[at + 8] >= 128;
+			}
+			var indices = new List<int>();
+			var parts = new List<(string, int, int)>();
+			foreach ( var part in Parts )
+			{
+				int start = indices.Count;
+				for ( int i = part.Start; i < part.Start + part.Count; i += 3 )
+				{
+					bool selected = mask[Indices[i]] && mask[Indices[i + 1]] && mask[Indices[i + 2]];
+					if ( selected != moving ) continue;
+					indices.Add( Indices[i] );
+					indices.Add( Indices[i + 1] );
+					indices.Add( Indices[i + 2] );
+				}
+				if ( indices.Count > start ) parts.Add( (part.Name, start, indices.Count - start) );
+			}
+			if ( indices.Count == 0 || indices.Count == Indices.Count ) return false;
+			Indices.Clear();
+			Indices.AddRange( indices );
+			Parts.Clear();
+			Parts.AddRange( parts );
+			return true;
 		}
 
 		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind )

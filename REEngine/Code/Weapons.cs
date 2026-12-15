@@ -7,11 +7,13 @@ namespace REEngine
 {
 	internal sealed class WeaponLoader : ResourceLoader<ReMount>
 	{
-		internal enum Style { None, Close, Standard, Rapid, Burst }
+		internal enum Style { None, Close, Standard, Rapid, Burst, Flame, Cannon, Staple, Red, Blue, Hyper, Heavy }
 		readonly string modelPath, title;
 		readonly Func<ReMesh> read;
 		readonly Style style;
+		string flamePath, acidPath;
 		PrefabFile prefab;
+		(ReMotion motion, string body, string joint) animation;
 
 		WeaponLoader( string path, string title, Func<ReMesh> read, Style style )
 		{
@@ -35,8 +37,14 @@ namespace REEngine
 			{
 				"knife" or "miaknife" or "chrisknife" or "nailknife" or "axe" or "fireaxe" or
 					"chainsaw" or "shovel" or "scissors" => Style.Close,
-				"handgun" or "miahandgun" or "chrishandgun" or "magnum" or "staplegun" or
-					"hyperblaster" or "blueblaster" or "redblaster" => Style.Standard,
+				"handgun" or "miahandgun" or "chrishandgun" => Style.Standard,
+				"magnum" => Style.Heavy,
+				"gasburner" => Style.Flame,
+				"portablecannon" => Style.Cannon,
+				"staplegun" => Style.Staple,
+				"hyperblaster" => Style.Hyper,
+				"blueblaster" => Style.Blue,
+				"redblaster" => Style.Red,
 				"machinegun" or "submachinegun" or "assaultrifle" => Style.Rapid,
 				"shotgun" or "pumpshotgun" or "chrisshotgun" => Style.Burst,
 				_ => Style.None
@@ -44,8 +52,15 @@ namespace REEngine
 		}
 
 		internal static void Register( MountContext context,
-			IEnumerable<(ulong hash, string name, string path, Func<ReMesh> read)> candidates )
+			IEnumerable<(ulong hash, string name, string path, Func<ReMesh> read)> candidates,
+			Func<ulong, (ReMotion, string, string)> animate )
 		{
+			string flame = null, acid = null;
+			foreach ( var candidate in candidates )
+			{
+				if ( candidate.name?.EndsWith( "_FlameBullet", StringComparison.OrdinalIgnoreCase ) == true ) flame ??= candidate.path;
+				if ( candidate.name?.EndsWith( "_AcidBullet", StringComparison.OrdinalIgnoreCase ) == true ) acid ??= candidate.path;
+			}
 			var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 			foreach ( var (hash, name, path, read) in candidates )
 			{
@@ -55,7 +70,7 @@ namespace REEngine
 				string title = char.ToUpperInvariant( name[split + 1] ) + name.Substring( split + 2 )
 					+ " " + name.Substring( 2, split - 2 );
 				context.Add( ResourceType.PrefabFile, $"entities/weapons/{name.ToLowerInvariant()}_{hash:x16}.prefab",
-					new WeaponLoader( path, title, read, style ) );
+					new WeaponLoader( path, title, read, style ) { animation = animate( hash ), flamePath = flame, acidPath = acid } );
 			}
 		}
 
@@ -81,14 +96,31 @@ namespace REEngine
 				flash.Enabled = false;
 				visual.Flash = flash;
 			}
-			body.Components.Create<ReEntityModel>().ModelPath = modelPath;
+			body.Components.Create<ReEntityModel>().ModelPath = animation.body ?? modelPath;
+			if ( animation.motion != null )
+			{
+				var joint = new GameObject( body, true, "Animated joint" );
+				joint.Components.Create<ModelRenderer>();
+				joint.Components.Create<ReEntityModel>().ModelPath = animation.joint;
+				visual.Joint = joint;
+				visual.Frames = animation.motion.Frames;
+			}
 			return template;
 		}
 
 		protected override object Load()
 		{
 			if ( prefab != null && !prefab.IsError ) return prefab;
-			var size = read().Max;
+			var mesh = read();
+			var size = mesh.Max;
+			if ( animation.motion != null )
+			{
+				try
+				{
+					if ( !mesh.SelectRigid( animation.motion.Bone, true ) ) animation = default;
+				}
+				catch ( System.IO.InvalidDataException ) { animation = default; }
+			}
 			bool close = style == Style.Close;
 			var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title )
 				.WithMetadata( "PreviewModel", modelPath ).WithMetadata( "Group", Host.Title );
@@ -105,6 +137,8 @@ namespace REEngine
 				item.DisplayName = title;
 				item.PreferredSlot = close ? 1 : 2;
 				item.Profile = (int)style;
+				item.FlamePath = flamePath;
+				item.AcidPath = acidPath;
 				item.Configure();
 				item.ViewModelPrefab = Template( root, "View", new Vector3( 12 + size.x, -6, -5 ), size.x );
 				item.WorldModelPrefab = Template( root, "Held", Vector3.Forward * (size.x * 0.45f), size.x );
@@ -124,16 +158,31 @@ namespace REEngine
 		[Property] public Vector3 RestPosition { get; set; }
 		[Property] public bool Close { get; set; }
 		[Property] public PointLight Flash { get; set; }
+		[Property] public GameObject Joint { get; set; }
+		[Property] public Vector3[] Frames { get; set; }
 		float remaining;
+		float frame = -1;
 
 		public override void OnAttack( Vector3? position, Vector3? origin )
 		{
+			if ( Joint != null && Frames?.Length > 1 ) frame = 0;
 			remaining = Close ? 0.28f : 0.11f;
 			if ( Flash.IsValid() ) Flash.Enabled = true;
 		}
 
 		protected override void OnUpdate()
 		{
+			if ( frame >= 0 && Joint != null && Frames?.Length > 1 )
+			{
+				frame += Time.Delta * 60;
+				int i = (int)frame;
+				if ( i >= Frames.Length - 1 )
+				{
+					frame = -1;
+					Joint.LocalPosition = Vector3.Zero;
+				}
+				else Joint.LocalPosition = Frames[i] + (Frames[i + 1] - Frames[i]) * (frame - i);
+			}
 			if ( remaining <= 0 ) return;
 			remaining = Math.Max( 0, remaining - Time.Delta );
 			if ( Flash.IsValid() && remaining < 0.07f ) Flash.Enabled = false;
@@ -146,6 +195,65 @@ namespace REEngine
 	public sealed class ReWeapon : BaseCombatWeapon
 	{
 		bool reported;
+		[Property] public string FlamePath { get; set; }
+		[Property] public string AcidPath { get; set; }
+
+		public override bool CanSecondaryAttack() =>
+			Profile == (int)WeaponLoader.Style.Cannon && CanPrimaryAttack() && base.CanSecondaryAttack();
+
+		public override void SecondaryAttack()
+		{
+			if ( Profile != (int)WeaponLoader.Style.Cannon ) return;
+			SetNextPrimaryFire( PrimaryDelay );
+			Launch( true );
+		}
+
+		public override void PrimaryAttack()
+		{
+			var style = (WeaponLoader.Style)Profile;
+			if ( style == WeaponLoader.Style.Cannon || style == WeaponLoader.Style.Flame ||
+				style == WeaponLoader.Style.Staple || style == WeaponLoader.Style.Red ||
+				style == WeaponLoader.Style.Blue || style == WeaponLoader.Style.Hyper )
+				Launch( false );
+			else base.PrimaryAttack();
+		}
+
+		void Launch( bool acid )
+		{
+			var style = (WeaponLoader.Style)Profile;
+			var ray = AimRay;
+			TimeSinceShoot = 0;
+			ShootEffects();
+			var color = acid ? Color.Green : style switch
+			{
+				WeaponLoader.Style.Blue => Color.Blue,
+				WeaponLoader.Style.Red => Color.Red,
+				WeaponLoader.Style.Hyper => Color.Cyan,
+				WeaponLoader.Style.Staple => Color.White,
+				_ => new Color( 1, 0.35f, 0.05f )
+			};
+			var orb = new GameObject( true, acid ? "Acid" : style.ToString() );
+			orb.WorldPosition = ray.Position;
+			orb.WorldRotation = Rotation.LookAt( ray.Forward );
+			var flight = orb.Components.Create<ReGameProjectile>();
+			flight.Source = Attacker;
+			flight.Direction = ray.Forward;
+			flight.Damage = Ballistics.Damage;
+			flight.Duration = style == WeaponLoader.Style.Flame ? 0.16f : 2;
+			var light = orb.Components.Create<PointLight>();
+			light.LightColor = color * 3;
+			light.Radius = style == WeaponLoader.Style.Staple ? 12 : 55;
+			string path = style == WeaponLoader.Style.Cannon ? (acid ? AcidPath : FlamePath) : null;
+			var renderer = orb.Components.Create<ModelRenderer>();
+			if ( path != null ) orb.Components.Create<ReEntityModel>().ModelPath = path;
+			else
+			{
+				renderer.Model = Model.Load( "models/dev/sphere.vmdl" );
+				renderer.Tint = color;
+				orb.LocalScale = Vector3.One * (style == WeaponLoader.Style.Staple ? 0.01f : 0.04f);
+			}
+		}
+
 
 		[Property] public int Profile { get; set; }
 
@@ -156,11 +264,13 @@ namespace REEngine
 			bool burst = style == WeaponLoader.Style.Burst;
 			bool rapid = style == WeaponLoader.Style.Rapid;
 			UsesAmmo = UsesClips = false;
-			PrimaryAutomatic = rapid;
-			PrimaryDelay = rapid ? 0.12f : burst ? 0.85f : close ? 0.55f : 0.35f;
+			bool flame = style == WeaponLoader.Style.Flame;
+			PrimaryAutomatic = rapid || flame;
+			PrimaryDelay = rapid || flame ? 0.12f : burst ? 0.85f : close ? 0.55f : 0.35f;
+			if ( style == WeaponLoader.Style.Cannon ) PrimaryDelay = SecondaryDelay = 1;
 			Ballistics = new BallisticConfig
 			{
-				Pellets = burst ? 6 : 1, Damage = close ? 35 : burst ? 9 : rapid ? 10 : 22,
+				Pellets = burst ? 6 : 1, Damage = flame ? 4 : style == WeaponLoader.Style.Heavy ? 55 : style == WeaponLoader.Style.Cannon ? 65 : close ? 35 : burst ? 9 : rapid ? 10 : 22,
 				Range = close ? 75 : 4096, Radius = close ? 8 : 0,
 				SpreadBase = burst ? new Vector2( 0.06f, 0.06f ) : Vector2.Zero
 			};
@@ -190,6 +300,38 @@ namespace REEngine
 			reported = true;
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info(
 				$"RE Engine attack {DisplayName} hit={effect.Hit} target={effect.HitObject?.Name} damage={Ballistics.Damage}" );
+		}
+	}
+
+	// Local effects use the same path as host collision. Only the host applies game damage.
+	public sealed class ReGameProjectile : Component
+	{
+		internal GameObject Source;
+		internal Vector3 Direction;
+		internal float Duration, Damage;
+
+		protected override void OnFixedUpdate()
+		{
+			if ( Source == null || !Source.IsValid || Duration <= 0 )
+			{
+				GameObject.Destroy();
+				return;
+			}
+			float step = Math.Min( Duration, Time.Delta );
+			Duration -= step;
+			var end = WorldPosition + Direction * (900 * step);
+			var hit = Scene.Trace.Ray( WorldPosition, end ).IgnoreGameObjectHierarchy( Source ).Run();
+			if ( !hit.Hit )
+			{
+				WorldPosition = end;
+				return;
+			}
+			if ( Networking.IsHost && hit.GameObject != null )
+			{
+				var target = hit.GameObject.GetComponent<IDamageable>() ?? hit.GameObject.GetComponentInParent<IDamageable>();
+				target?.OnDamage( new DamageInfo( Damage, Source, GameObject ) { Position = hit.EndPosition } );
+			}
+			GameObject.Destroy();
 		}
 	}
 }

@@ -95,9 +95,11 @@ The first command checks material remapping, streaming texture preference, synth
 
 Open **Spawn menu → Weapons → Resident Evil 7 biohazard** and select **Handgun 1010** to try automatic pickup. Use primary attack in Sandbox. Right-click and choose **Spawn in World** to place a model instead.
 
-All profiles share the same weapon rules. Only recognized names like `wp1010_Handgun` qualify. Opaque IDs, broken variants and loose accessories are skipped. The mount prefers the base game when DLC repeats a name. The RE7 archive check found 23 entries with DLC enabled. Your selection depends on installed content.
+All profiles share the same weapon rules. Only recognized names like `wp1010_Handgun` qualify. Opaque IDs, broken variants and loose accessories are skipped. The mount prefers the base game when DLC repeats a name. The RE7 archive check found 25 entries with DLC enabled. Your selection depends on installed content.
 
-These experimental prefabs use Sandbox attacks with unlimited ammo and static models. They lack original animations, sounds, special effects and reloads. In-game placement and combat still need testing.
+The reader supports one rigid translation track from compatible MOTLIST 524 / MOT 492 firing clips. RE7 archive tests matched IDs 1010, 1140, 1160, 1230 and 1340. Try Handgun 1010 and watch for movement on the model during primary attack. Other models retain procedural movement. Full character rigs, rotational tracks, original sounds and reload animations remain unsupported.
+
+The gameplay profiles approximate the game in Sandbox with unlimited ammo. Standard and rapid attacks use Sandbox traces, shotguns use a spread, and close attacks use short traces. The burner, staple gun and blasters have moving effects. Portable Cannon 1110 uses fire on primary attack and acid on secondary attack, with mounted projectile meshes when available. These are direct-hit effects without persistent status or splash damage. Test in single-player or as host. Custom projectiles apply damage on the host and lack remote-client replication. In-game placement and combat still need testing.
 
 ## Project layout
 
