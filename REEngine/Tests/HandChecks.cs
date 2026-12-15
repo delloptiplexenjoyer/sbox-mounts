@@ -15,10 +15,8 @@ static class HandChecks
 
 	internal static void Run()
 	{
-		Check( ReWeapon.UsePlayerPose( false, false, false ) );
-		Check( !ReWeapon.UsePlayerPose( true, false, false ) );
-		Check( !ReWeapon.UsePlayerPose( false, true, false ) );
-		Check( !ReWeapon.UsePlayerPose( false, false, true ) );
+		Check( ReHeldModel.PoseFor( WeaponLoader.Style.Burst ) == "weapons/shotgun/shotgun_vm.prefab" );
+		Check( ReHeldModel.PoseFor( WeaponLoader.Style.Rapid ) != ReHeldModel.PoseFor( WeaponLoader.Style.Standard ) );
 
 		// Distinct props can share a pose without sharing an authored origin.
 		var game = new RE7Mount();

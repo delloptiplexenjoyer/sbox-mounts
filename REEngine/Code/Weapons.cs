@@ -74,15 +74,20 @@ namespace REEngine
 			}
 		}
 
-		GameObject Template( GameObject root, Vector3 offset, float extent )
+		GameObject Template( GameObject root, Vector3 offset, float extent, bool firstPerson )
 		{
-			var template = new GameObject( root, false, "Held" );
+			var template = new GameObject( root, false, firstPerson ? "View" : "Held" );
 			var body = new GameObject( template, true, "Body" );
 			body.LocalPosition = offset;
 			// RE meshes face -X. Only turn the visual child, keeping camera space intact.
 			body.LocalRotation = Rotation.FromYaw( 180 );
 			var visual = template.Components.Create<ReHeldModel>();
 			visual.Renderer = body.Components.Create<SkinnedModelRenderer>();
+			if ( firstPerson )
+			{
+				visual.PosePrefab = ReHeldModel.PoseFor( style );
+				visual.Fallback = new Vector3( 13 + extent, -5, -5 );
+			}
 			visual.Close = style == Style.Close;
 			var tip = new GameObject( template, true, "Effect" );
 			tip.LocalPosition = offset + Vector3.Forward * extent;
@@ -139,7 +144,8 @@ namespace REEngine
 				item.AcidPath = acidPath;
 				item.Configure();
 				var offset = HandRig.Offset( modelPath, mesh.Center, Vector3.Forward * (size.x * 0.45f) );
-				item.WorldModelPrefab = Template( root, offset, size.x );
+				item.WorldModelPrefab = Template( root, offset, size.x, false );
+				item.ViewModelPrefab = Template( root, offset, size.x, true );
 			}
 			return prefab = builder.Create();
 		}
@@ -214,6 +220,76 @@ namespace REEngine
 		[Property] public PointLight Flash { get; set; }
 		float flashEnd;
 		ReJointPlayback joint;
+		[Property] public string PosePrefab { get; set; }
+		[Property] public Vector3 Fallback { get; set; }
+
+		internal static string PoseFor( WeaponLoader.Style style )
+		{
+			string name = style switch
+			{
+				WeaponLoader.Style.Close => "crowbar",
+				WeaponLoader.Style.Burst => "shotgun",
+				WeaponLoader.Style.Rapid => "mp5",
+				WeaponLoader.Style.Flame or WeaponLoader.Style.Cannon => "m4a1",
+				_ => "colt1911"
+			};
+			return $"weapons/{name}/{name}_vm.prefab";
+		}
+
+		protected override void OnStart()
+		{
+			base.OnStart();
+			if ( string.IsNullOrEmpty( PosePrefab ) ) return;
+			var visible = Renderer;
+			var body = visible.GameObject;
+			var effectOffset = MuzzleGameObject.LocalPosition;
+			var offset = body.LocalPosition;
+			body.LocalPosition = Fallback;
+			MuzzleGameObject.LocalPosition += Fallback - offset;
+			GameObject driver = null;
+			try
+			{
+				// Read only the installed graph and rig. Never clone the source prefab's
+				// events, effects or visible geometry into the player's camera.
+				var prefab = GameObject.GetPrefab( PosePrefab );
+				var source = prefab?.GetComponent<BaseWeaponModel>( true )?.Renderer;
+				var hands = Model.Load( "weapons/shared/first_person/v_first_person_arms_human.vmdl" );
+				if ( !source.IsValid() || source.Model == null || source.Model.IsError ||
+					source.Animation.Graph == null || hands == null || hands.IsError )
+					throw new InvalidOperationException( "Missing Sandbox view rig" );
+
+				driver = new GameObject( GameObject, true, "First person pose" );
+				var skeleton = driver.Components.Create<SkinnedModelRenderer>();
+				skeleton.RenderOptions.Game = false;
+				skeleton.RenderType = ModelRenderer.ShadowRenderType.Off;
+				skeleton.Model = source.Model;
+				skeleton.Animation.Graph = source.Animation.Graph;
+				skeleton.UseAnimGraph = true;
+				skeleton.CreateBoneObjects = true;
+				var anchor = skeleton.GetBoneObject( "hold_R" );
+				if ( anchor == null ) throw new InvalidOperationException( "No hold_R attachment" );
+				var arms = new GameObject( driver, true, "Sandbox arms" ).Components.Create<SkinnedModelRenderer>();
+				arms.RenderType = ModelRenderer.ShadowRenderType.Off;
+				arms.Model = hands;
+				arms.BoneMergeTarget = skeleton;
+				body.SetParent( anchor, false );
+				body.LocalPosition = offset;
+				MuzzleGameObject.SetParent( anchor, false );
+				MuzzleGameObject.LocalPosition = effectOffset;
+				Renderer = skeleton;
+				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person rig ready {PosePrefab}" );
+			}
+			catch ( Exception ex )
+			{
+				Renderer = visible;
+				body.SetParent( GameObject, false );
+				body.LocalPosition = Fallback;
+				MuzzleGameObject.SetParent( GameObject, false );
+				MuzzleGameObject.LocalPosition = effectOffset + Fallback - offset;
+				if ( driver != null ) driver.Destroy();
+				Sandbox.Internal.GlobalSystemNamespace.Log.Warning( $"RE first person fallback {PosePrefab} {ex.Message}" );
+			}
+		}
 
 		internal void Play()
 		{
@@ -345,7 +421,6 @@ namespace REEngine
 
 		protected override void OnRemoved( BaseInventoryComponent inventory )
 		{
-			RestorePlayer();
 			base.OnRemoved( inventory );
 			GetComponent<ModelRenderer>( true ).Enabled = true;
 			GetComponent<BoxCollider>( true ).Enabled = true;
@@ -361,64 +436,10 @@ namespace REEngine
 			GetComponent<BoxCollider>( true ).Enabled = false;
 		}
 
-		PlayerController player;
-		bool hideBody, showArms, usePose;
-
-		internal static bool UsePlayerPose( bool proxy, bool thirdPerson, bool externalCamera ) =>
-			!proxy && !thirdPerson && !externalCamera;
-
-		protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
-		{
-			base.ModifyCamera( camera, ref view );
-			var owner = Owner;
-			if ( !owner.IsValid() || !UsePlayerPose( IsProxy, owner.ThirdPerson, camera.RenderExcludeTags.Has( "firstperson" ) ) )
-			{
-				RestorePlayer();
-				return;
-			}
-
-			if ( player != owner )
-			{
-				RestorePlayer();
-				player = owner;
-				hideBody = player.HideBodyInFirstPerson;
-				showArms = player.ShowArmsInFirstPerson;
-				usePose = player.UseFirstPersonAnimation;
-			}
-			player.HideBodyInFirstPerson = false;
-			player.ShowArmsInFirstPerson = true;
-			// Sandbox owns the first-person torso, wrist pose and camera clipping.
-			// Feed no previous frame's solved wrist positions back into the graph.
-			player.UseFirstPersonAnimation = true;
-		}
-
-		void RestorePlayer()
-		{
-			if ( player.IsValid() )
-			{
-				player.HideBodyInFirstPerson = hideBody;
-				player.ShowArmsInFirstPerson = showArms;
-				player.UseFirstPersonAnimation = usePose;
-			}
-			player = null;
-		}
-
-		protected override void OnHolstered()
-		{
-			RestorePlayer();
-			base.OnHolstered();
-		}
-
-		protected override void OnDestroy()
-		{
-			RestorePlayer();
-			base.OnDestroy();
-		}
-
 		protected override void Think()
 		{
 			base.Think();
-			if ( player.IsValid() && player.ThirdPerson ) RestorePlayer();
+			ViewModel?.GetComponent<ReHeldModel>()?.Advance();
 			WorldModel?.GetComponent<ReHeldModel>()?.Advance();
 		}
 
@@ -426,6 +447,7 @@ namespace REEngine
 		{
 			base.OnShootEffects( effect );
 			if ( effect.NoEvents ) return;
+			ViewModel?.GetComponent<ReHeldModel>()?.Play();
 			WorldModel?.GetComponent<ReHeldModel>()?.Play();
 			if ( reported ) return;
 			reported = true;
