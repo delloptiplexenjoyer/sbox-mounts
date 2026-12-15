@@ -39,14 +39,16 @@ namespace REEngine
 				.OrderBy( p => p.Contains( ".patch_" ) )
 				.ThenBy( p => p, StringComparer.OrdinalIgnoreCase );
 			var shared = new Materials();
-			int count = Register( context, chunks, "", shared );
-			foreach ( var path in dlc )
-				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ) );
+			var visible = new Dictionary<ulong, ModelLoader>();
+			int count = Register( context, chunks, "", shared, visible );
+			foreach ( var path in dlc.OrderBy( p => p, StringComparer.OrdinalIgnoreCase ) )
+				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/", new Materials( shared ), visible );
 			IsMounted = count > 0;
 			return Task.CompletedTask;
 		}
 
-		int Register( MountContext context, IEnumerable<string> archives, string folder, Materials materials )
+		int Register( MountContext context, IEnumerable<string> archives, string folder, Materials materials,
+			Dictionary<ulong, ModelLoader> visible )
 		{
 			var definitions = new Dictionary<ulong, byte[]>();
 			var models = new Dictionary<ulong, ModelLoader>();
@@ -96,6 +98,14 @@ namespace REEngine
 			foreach ( var pair in models )
 			{
 				var loader = pair.Value;
+				// DLC frequently repeats the base game's path hash. Preserve old mount URLs
+				// for saved scenes while exposing only the first copy in the spawn menu.
+				if ( visible.TryGetValue( pair.Key, out var primary ) )
+				{
+					primary.AddFallback( loader );
+					loader.Flags |= ResourceFlags.DeveloperOnly;
+				}
+				else visible.Add( pair.Key, loader );
 				context.Add( ResourceType.Model, $"{folder}models/{loader.Label}_{pair.Key:x16}.vmdl", loader );
 			}
 			return textures.Count + models.Count;
@@ -106,6 +116,24 @@ namespace REEngine
 			readonly PakEntry entry;
 			public readonly string Label;
 			readonly Materials materials;
+			readonly List<Materials> alternatives = new();
+
+			public void AddFallback( ModelLoader duplicate )
+			{
+				alternatives.Add( duplicate.materials );
+			}
+
+			internal string Resolve( string name, ICollection<string> names )
+			{
+				var path = materials.Match( name, names );
+				if ( path != null ) return path;
+				foreach ( var other in alternatives )
+				{
+					path = other.Match( name, names );
+					if ( path != null ) return path;
+				}
+				return null;
+			}
 
 			public ModelLoader( PakEntry entry, string label, Materials materials )
 			{
@@ -122,7 +150,7 @@ namespace REEngine
 					using var stream = Host.files.OpenRead( entry.Archive );
 					if ( stream == null ) return null;
 					var data = entry.Read( stream, (int)entry.Length );
-					return new ReMesh( data ).Build( materials, message => Log.Warning( message ) );
+					return new ReMesh( data ).Build( Resolve, message => Log.Warning( message ) );
 				}
 				catch ( Exception ex ) when ( ex is IOException || ex is InvalidDataException )
 				{

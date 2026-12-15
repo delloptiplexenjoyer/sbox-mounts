@@ -192,7 +192,7 @@ namespace REEngine
 			return null;
 		}
 
-		internal Model Build( Materials materials, Action<string> warn )
+		internal Model Build( Func<string, ICollection<string>, string> resolve, Action<string> warn )
 		{
 			var fallback = Material.Load( "materials/dev/gray_75.vmat" );
 			var bound = new Dictionary<string, Material>();
@@ -201,7 +201,7 @@ namespace REEngine
 			mesh.CreateIndexBuffer( Indices.Count, Indices );
 			foreach ( var part in Parts )
 			{
-				string path = materials.Match( part.Name, Names );
+				string path = resolve( part.Name, Names );
 				if ( path != null && !bound.ContainsKey( path ) )
 					bound[path] = ColorMaterial( path, warn ) ?? fallback;
 				mesh.AddSubMesh( path == null ? fallback : bound[path], part.Start, part.Count );
