@@ -59,12 +59,28 @@ namespace REEngine
 			}
 		}
 
-		GameObject Template( GameObject root, string name, Vector3 offset )
+		GameObject Template( GameObject root, string name, Vector3 offset, float extent )
 		{
 			var template = new GameObject( root, false, name );
 			var body = new GameObject( template, true, "Body" );
 			body.LocalPosition = offset;
-			body.Components.Create<ModelRenderer>();
+			// RE meshes face -X. Only turn the visual child, keeping camera space intact.
+			body.LocalRotation = Rotation.FromYaw( 180 );
+			var visual = template.Components.Create<ReHeldModel>();
+			visual.Renderer = body.Components.Create<SkinnedModelRenderer>();
+			visual.RestPosition = offset;
+			visual.Close = style == Style.Close;
+			var tip = new GameObject( template, true, "Effect" );
+			tip.LocalPosition = offset + Vector3.Forward * extent;
+			visual.MuzzleGameObject = tip;
+			if ( !visual.Close )
+			{
+				var flash = tip.Components.Create<PointLight>();
+				flash.Radius = 75;
+				flash.LightColor = new Color( 1, 0.65f, 0.25f ) * 3;
+				flash.Enabled = false;
+				visual.Flash = flash;
+			}
 			body.Components.Create<ReEntityModel>().ModelPath = modelPath;
 			return template;
 		}
@@ -73,7 +89,7 @@ namespace REEngine
 		{
 			if ( prefab != null && !prefab.IsError ) return prefab;
 			var size = read().Max;
-			bool close = style == Style.Close, burst = style == Style.Burst, rapid = style == Style.Rapid;
+			bool close = style == Style.Close;
 			var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title )
 				.WithMetadata( "PreviewModel", modelPath ).WithMetadata( "Group", Host.Title );
 			using ( builder.Scope() )
@@ -85,20 +101,13 @@ namespace REEngine
 				root.Components.Create<ReEntityModel>().ModelPath = modelPath;
 				root.Components.Create<BoxCollider>().Scale = size * 2;
 				root.Components.Create<Rigidbody>();
-				var item = root.Components.Create<BaseCombatWeapon>();
+				var item = root.Components.Create<ReWeapon>();
 				item.DisplayName = title;
 				item.PreferredSlot = close ? 1 : 2;
-				item.UsesAmmo = item.UsesClips = false;
-				item.PrimaryAutomatic = rapid;
-				item.PrimaryDelay = rapid ? 0.12f : burst ? 0.85f : close ? 0.55f : 0.35f;
-				item.Ballistics = new BaseCombatWeapon.BallisticConfig
-				{
-					Pellets = burst ? 6 : 1, Damage = close ? 35 : burst ? 9 : rapid ? 10 : 22,
-					Range = close ? 75 : 4096, Radius = close ? 8 : 0,
-					SpreadBase = burst ? new Vector2( 0.06f, 0.06f ) : Vector2.Zero
-				};
-				item.ViewModelPrefab = Template( root, "View", new Vector3( 14 + size.x, -6, -5 ) );
-				item.WorldModelPrefab = Template( root, "Held", Vector3.Zero );
+				item.Profile = (int)style;
+				item.Configure();
+				item.ViewModelPrefab = Template( root, "View", new Vector3( 12 + size.x, -6, -5 ), size.x );
+				item.WorldModelPrefab = Template( root, "Held", Vector3.Forward * (size.x * 0.45f), size.x );
 			}
 			return prefab = builder.Create();
 		}
@@ -107,6 +116,80 @@ namespace REEngine
 		{
 			if ( prefab != null ) PrefabBuilder.Destroy( prefab );
 			prefab = null;
+		}
+	}
+
+	public sealed class ReHeldModel : BaseWeaponModel
+	{
+		[Property] public Vector3 RestPosition { get; set; }
+		[Property] public bool Close { get; set; }
+		[Property] public PointLight Flash { get; set; }
+		float remaining;
+
+		public override void OnAttack( Vector3? position, Vector3? origin )
+		{
+			remaining = Close ? 0.28f : 0.11f;
+			if ( Flash.IsValid() ) Flash.Enabled = true;
+		}
+
+		protected override void OnUpdate()
+		{
+			if ( remaining <= 0 ) return;
+			remaining = Math.Max( 0, remaining - Time.Delta );
+			if ( Flash.IsValid() && remaining < 0.07f ) Flash.Enabled = false;
+			if ( !Renderer.IsValid() ) return;
+			float amount = Close ? 5 * MathF.Sin( remaining / 0.28f * MathF.PI ) : -1.4f * remaining / 0.11f;
+			Renderer.GameObject.LocalPosition = RestPosition + Vector3.Forward * amount;
+		}
+	}
+
+	public sealed class ReWeapon : BaseCombatWeapon
+	{
+		bool reported;
+
+		[Property] public int Profile { get; set; }
+
+		internal void Configure()
+		{
+			var style = (WeaponLoader.Style)Profile;
+			bool close = style == WeaponLoader.Style.Close;
+			bool burst = style == WeaponLoader.Style.Burst;
+			bool rapid = style == WeaponLoader.Style.Rapid;
+			UsesAmmo = UsesClips = false;
+			PrimaryAutomatic = rapid;
+			PrimaryDelay = rapid ? 0.12f : burst ? 0.85f : close ? 0.55f : 0.35f;
+			Ballistics = new BallisticConfig
+			{
+				Pellets = burst ? 6 : 1, Damage = close ? 35 : burst ? 9 : rapid ? 10 : 22,
+				Range = close ? 75 : 4096, Radius = close ? 8 : 0,
+				SpreadBase = burst ? new Vector2( 0.06f, 0.06f ) : Vector2.Zero
+			};
+		}
+
+		protected override void OnRemoved( BaseInventoryComponent inventory )
+		{
+			base.OnRemoved( inventory );
+			GetComponent<ModelRenderer>( true ).Enabled = true;
+			GetComponent<BoxCollider>( true ).Enabled = true;
+		}
+
+		protected override void OnEquipped()
+		{
+			// Rebuild the nested configuration on the live inventory clone.
+			Configure();
+			base.OnEquipped();
+			// The pickup is a separate visual and must not obstruct the player's trace.
+			GetComponent<ModelRenderer>( true ).Enabled = false;
+			GetComponent<BoxCollider>( true ).Enabled = false;
+		}
+
+		protected override void OnShootEffects( ShotEffect effect )
+		{
+			base.OnShootEffects( effect );
+			if ( reported || effect.NoEvents ) return;
+			reported = true;
+			Sandbox.Internal.GlobalSystemNamespace.Log.Info(
+				$"RE Engine attack {DisplayName} hit={effect.Hit} target={effect.HitObject?.Name} damage={Ballistics.Damage}" );
 		}
 	}
 }
