@@ -161,13 +161,25 @@ namespace REEngine
 		[Property] public GameObject Joint { get; set; }
 		[Property] public Vector3[] Frames { get; set; }
 		float remaining;
+		bool logged;
 		float frame = -1;
 
-		public override void OnAttack( Vector3? position, Vector3? origin )
+		internal void Play()
 		{
 			if ( Joint != null && Frames?.Length > 1 ) frame = 0;
-			remaining = Close ? 0.28f : 0.11f;
+			remaining = Close ? 0.32f : 0.23f;
 			if ( Flash.IsValid() ) Flash.Enabled = true;
+			ApplyPose();
+		}
+
+		void ApplyPose()
+		{
+			if ( !Renderer.IsValid() ) return;
+			float t = remaining / (Close ? 0.32f : 0.23f);
+			float weight = Close ? MathF.Sin( MathF.PI * t ) : t * t;
+			var body = Renderer.GameObject;
+			body.LocalPosition = RestPosition + new Vector3( Close ? 6 : -2, Close ? 4 : 0, Close ? 0 : 1 ) * weight;
+			body.LocalRotation = Rotation.From( new Angles( Close ? 0 : -9 * weight, Close ? 180 + 42 * weight : 180, 0 ) );
 		}
 
 		protected override void OnUpdate()
@@ -175,6 +187,11 @@ namespace REEngine
 			if ( frame >= 0 && Joint != null && Frames?.Length > 1 )
 			{
 				frame += Time.Delta * 60;
+				if ( !logged )
+				{
+					logged = true;
+					Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE motion {GameObject.Name} playing {Frames.Length} frames" );
+				}
 				int i = (int)frame;
 				if ( i >= Frames.Length - 1 )
 				{
@@ -185,16 +202,14 @@ namespace REEngine
 			}
 			if ( remaining <= 0 ) return;
 			remaining = Math.Max( 0, remaining - Time.Delta );
-			if ( Flash.IsValid() && remaining < 0.07f ) Flash.Enabled = false;
-			if ( !Renderer.IsValid() ) return;
-			float amount = Close ? 5 * MathF.Sin( remaining / 0.28f * MathF.PI ) : -1.4f * remaining / 0.11f;
-			Renderer.GameObject.LocalPosition = RestPosition + Vector3.Forward * amount;
+			if ( Flash.IsValid() && remaining < 0.18f ) Flash.Enabled = false;
+			ApplyPose();
 		}
 	}
 
 	public sealed class ReWeapon : BaseCombatWeapon
 	{
-		bool reported;
+		bool reported, reportedFlight;
 		[Property] public string FlamePath { get; set; }
 		[Property] public string AcidPath { get; set; }
 
@@ -232,14 +247,23 @@ namespace REEngine
 				WeaponLoader.Style.Staple => Color.White,
 				_ => new Color( 1, 0.35f, 0.05f )
 			};
-			var orb = new GameObject( true, acid ? "Acid" : style.ToString() );
+			var orb = Scene.CreateObject( false );
+			orb.Name = acid ? "Acid" : style.ToString();
 			orb.WorldPosition = ray.Position;
 			orb.WorldRotation = Rotation.LookAt( ray.Forward );
 			var flight = orb.Components.Create<ReGameProjectile>();
+			flight.Weapon = this;
 			flight.Source = Attacker;
+			flight.Cursor = ray.Position;
+			// Keep the visible effect clear of the first-person model while tracing from the camera.
+			flight.Offset = orb.WorldRotation * new Vector3( 18, -5, -4 );
+			orb.WorldPosition += flight.Offset;
 			flight.Direction = ray.Forward;
 			flight.Damage = Ballistics.Damage;
-			flight.Duration = style == WeaponLoader.Style.Flame ? 0.16f : 2;
+			flight.Flame = style == WeaponLoader.Style.Flame;
+			flight.Duration = flight.Flame ? 0.34f : 3;
+			flight.Report = !reportedFlight;
+			reportedFlight = true;
 			var light = orb.Components.Create<PointLight>();
 			light.LightColor = color * 3;
 			light.Radius = style == WeaponLoader.Style.Staple ? 12 : 55;
@@ -250,12 +274,23 @@ namespace REEngine
 			{
 				renderer.Model = Model.Load( "models/dev/sphere.vmdl" );
 				renderer.Tint = color;
-				orb.LocalScale = Vector3.One * (style == WeaponLoader.Style.Staple ? 0.01f : 0.04f);
+				orb.LocalScale = flight.Flame ? new Vector3( 0.38f, 0.09f, 0.09f ) :
+					style == WeaponLoader.Style.Staple ? new Vector3( 0.12f, 0.03f, 0.03f ) : Vector3.One * 0.08f;
 			}
 		}
 
 
 		[Property] public int Profile { get; set; }
+
+		internal void ResolveHit( SceneTraceResult hit, float damage )
+		{
+			ShootBullet( hit, damage, 0, AttackDamageTags, true );
+			OnShootImpact( new ShotEffect
+			{
+				Hit = true, HitPosition = hit.EndPosition, HitObject = hit.GameObject,
+				Normal = hit.Normal, Surface = hit.Surface
+			} );
+		}
 
 		internal void Configure()
 		{
@@ -268,11 +303,13 @@ namespace REEngine
 			PrimaryAutomatic = rapid || flame;
 			PrimaryDelay = rapid || flame ? 0.12f : burst ? 0.85f : close ? 0.55f : 0.35f;
 			if ( style == WeaponLoader.Style.Cannon ) PrimaryDelay = SecondaryDelay = 1;
+			// Sandbox WithAimCone consumes degrees.
+			SpreadScale = 1;
 			Ballistics = new BallisticConfig
 			{
 				Pellets = burst ? 6 : 1, Damage = flame ? 4 : style == WeaponLoader.Style.Heavy ? 55 : style == WeaponLoader.Style.Cannon ? 65 : close ? 35 : burst ? 9 : rapid ? 10 : 22,
 				Range = close ? 75 : 4096, Radius = close ? 8 : 0,
-				SpreadBase = burst ? new Vector2( 0.06f, 0.06f ) : Vector2.Zero
+				SpreadBase = burst ? new Vector2( 10, 8 ) : Vector2.Zero
 			};
 		}
 
@@ -296,42 +333,51 @@ namespace REEngine
 		protected override void OnShootEffects( ShotEffect effect )
 		{
 			base.OnShootEffects( effect );
-			if ( reported || effect.NoEvents ) return;
+			if ( effect.NoEvents ) return;
+			// The engine selects one presentation. Trigger both live clones, never the prefab templates.
+			ViewModel?.GetComponent<ReHeldModel>()?.Play();
+			WorldModel?.GetComponent<ReHeldModel>()?.Play();
+			if ( reported ) return;
 			reported = true;
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info(
-				$"RE Engine attack {DisplayName} hit={effect.Hit} target={effect.HitObject?.Name} damage={Ballistics.Damage}" );
+				$"RE Engine attack {DisplayName} pellets={Ballistics.Pellets} spread={CurrentSpread} view={ViewModel?.Name}" );
 		}
 	}
 
-	// Local effects use the same path as host collision. Only the host applies game damage.
 	public sealed class ReGameProjectile : Component
 	{
+		internal ReWeapon Weapon;
 		internal GameObject Source;
-		internal Vector3 Direction;
+		internal Vector3 Direction, Cursor, Offset;
 		internal float Duration, Damage;
+		internal bool Flame, Report;
+		float age;
 
-		protected override void OnFixedUpdate()
+		protected override void OnUpdate()
 		{
-			if ( Source == null || !Source.IsValid || Duration <= 0 )
+			if ( Source == null || !Source.IsValid || !Weapon.IsValid() )
 			{
 				GameObject.Destroy();
 				return;
 			}
 			float step = Math.Min( Duration, Time.Delta );
 			Duration -= step;
-			var end = WorldPosition + Direction * (900 * step);
-			var hit = Scene.Trace.Ray( WorldPosition, end ).IgnoreGameObjectHierarchy( Source ).Run();
-			if ( !hit.Hit )
+			age += step;
+			var end = Cursor + Direction * ((Flame ? 450 : 650) * step);
+			var hit = Scene.Trace.Ray( Cursor, end ).IgnoreGameObjectHierarchy( Source )
+				.IgnoreGameObjectHierarchy( Weapon.GameObject ).IgnoreGameObjectHierarchy( GameObject )
+				.WithoutTags( "trigger", "playerclip" ).UseHitboxes( true ).Run();
+			if ( !hit.Hit && Duration > 0 )
 			{
-				WorldPosition = end;
+				Cursor = end;
+				WorldPosition = end + Offset * Math.Max( 0, 1 - age * 6 );
+				if ( Flame ) LocalScale += Vector3.One * (step * 0.45f);
 				return;
 			}
-			if ( Networking.IsHost && hit.GameObject != null )
-			{
-				var target = hit.GameObject.GetComponent<IDamageable>() ?? hit.GameObject.GetComponentInParent<IDamageable>();
-				target?.OnDamage( new DamageInfo( Damage, Source, GameObject ) { Position = hit.EndPosition } );
-			}
+			if ( Report ) Sandbox.Internal.GlobalSystemNamespace.Log.Info(
+				$"RE flight {GameObject.Name} time={age} hit={hit.Hit} target={hit.GameObject?.Name} host={Networking.IsHost}" );
 			GameObject.Destroy();
+			if ( hit.Hit ) Weapon.ResolveHit( hit, Damage );
 		}
 	}
 }
