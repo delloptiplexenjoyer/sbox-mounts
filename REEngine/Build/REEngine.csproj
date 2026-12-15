@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>package.local.reengine</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Code/*.cs" />
+    <AssemblyMetadata Include="Ident" Value="local.reengine" />
+    <AssemblyMetadata Include="EngineVersion" Value="39" />
+    <AssemblyMetadata Include="EngineMinorVersion" Value="1" />
+    <Reference Include="$(SBOX_DIR)/bin/managed/Sandbox.Mounting.dll;$(SBOX_DIR)/bin/managed/Sandbox.Engine.dll;$(SBOX_DIR)/bin/managed/Sandbox.Graphics.dll;$(SBOX_DIR)/bin/managed/Sandbox.System.dll;$(SBOX_DIR)/bin/managed/Sandbox.Filesystem.dll;$(SBOX_DIR)/bin/managed/Sandbox.Reflection.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckSbox" BeforeTargets="ResolveReferences" Condition="!Exists('$(SBOX_DIR)/bin/managed/Sandbox.Mounting.dll')">
+    <Error Text="Set SBOX_DIR to the s&amp;box installation directory containing bin/managed." />
+  </Target>
+</Project>

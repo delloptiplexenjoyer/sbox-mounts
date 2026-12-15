@@ -1,15 +1,56 @@
-# RE Engine texture mount
+# RE Engine mount for s&box
 
-Open `.sbproj` in the s&box editor, enable **Resident Evil 7 biohazard** in the Asset Browser, and browse **textures**. Enable the game only after Steam has finished installing it. The first scan reads entry headers across the archives. Pixel data loads when you open a texture.
+This experimental mount reads static models and textures directly from your installed Steam games. RE7 is the test game. Each player needs their own installation.
 
-On the tested RE7 build, try `mount://re7/textures/7d/7d3c227d5468bb19.vtex` (256 × 128). Names use the 64-bit archive key because the directory contains hashes. DLC has separate folders such as `re_dlc_stm_529930/textures`.
+## Installation
+
+Close s&box and the editor first. In Steam, right-click **s&box → Manage → Browse local files** to locate the folder containing `bin` and `mounts`. Substitute that location below if you use another Steam library.
+
+**Already have the compiled DLL?** On either platform create `mounts/REEngine` inside that folder, copy `package.local.reengine.dll` into it and skip to [Verify in Sandbox](#verify-in-sandbox). Replace the old DLL when updating. Keep only one copy under `mounts`.
+
+**Building from source?** Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0), download this fork with **Code → Download ZIP**, extract it, and open a terminal in the repository root containing `REEngine`. The SDK is only needed to build. Both commands compile against your installed s&box assemblies.
+
+### Linux
+
+Run in Bash. The default path below assumes native Steam. Flatpak users can try `$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/sbox`.
+
+```bash
+export SBOX_DIR="$HOME/.local/share/Steam/steamapps/common/sbox"
+dotnet build REEngine/Build/REEngine.csproj -c Release &&
+  install -Dm644 REEngine/Build/bin/Release/net11.0/package.local.reengine.dll \
+  "$SBOX_DIR/mounts/REEngine/package.local.reengine.dll"
+```
+
+### Windows
+
+Run in PowerShell. For a secondary Steam library, replace the first line with your path, for example `$env:SBOX_DIR = 'D:\SteamLibrary\steamapps\common\sbox'`.
+
+```powershell
+$env:SBOX_DIR = "${env:ProgramFiles(x86)}\Steam\steamapps\common\sbox"
+dotnet build .\REEngine\Build\REEngine.csproj -c Release
+if ($LASTEXITCODE -eq 0) {
+    $dest = Join-Path $env:SBOX_DIR 'mounts\REEngine'
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Copy-Item '.\REEngine\Build\bin\Release\net11.0\package.local.reengine.dll' -Destination $dest -Force
+}
+```
+
+## Verify in Sandbox
+
+1. Launch s&box normally and open Sandbox.
+2. In the spawn menu, enable **Resident Evil 7 biohazard** under game mounts. Allow time for the archive scan.
+3. Select models and search for **officechair**. Try spawning the chair on a flat floor. Expect a gray prop with box collision.
+4. If only textures appear, close the game, check the DLL location and restart. If the mount is missing, check the game installation and look for mount errors in `logs/sbox.log`. To uninstall, close the game and remove just the RE Engine DLL.
+
+On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a_mat_826e05a6a5964740.vmdl`. Names come from the first material label when available, followed by the archive hash. DLC uses separate folders. A texture example is `mount://re7/textures/7d/7d3c227d5468bb19.vtex`.
 
 ## Coverage
 
-- The RE7 test used the installed s&box mounting assemblies, a simulated Steam service and real archives. It registered 12,648 base textures and 22,869 DLC textures. The reader loaded every registered top mip. Live Steam discovery, editor compilation and GPU rendering still need testing.
+- A Linux harness with the installed s&box assemblies, simulated Steam responses and real RE7 archives registered 2,481 base models, 4,243 DLC models and 35,517 textures. Counts include repeated assets across DLC. The geometry reader passed on every registered model. In-game spawning, rendering, physics and the Windows build still need verification.
+- MESH version 21041600 uses the first main LOD, vertex normals, tangents and UVs. Props are centered and converted from meters to inches. Each has one neutral material and a box collider. Skinned models appear in their stored pose.
 - The other profiles in `Code/Games.cs` are experimental. Each supplies a Steam app ID, title and unique mount identifier to the shared reader. Add a subclass for each additional Steam title. Check the archive and TEX versions before claiming support.
 - The reader handles plain KPKA 4.0 directories with stored or raw Deflate entries. Numbered patches take precedence over base chunks. Empty patches are ignored. Protected directories, Zstandard and other codecs are unsupported.
-- Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. No streaming mip reconstruction, cubemaps, material binding, meshes, maps, animation or audio yet.
+- Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. No streaming mip reconstruction, cubemaps, material binding, maps, animation or audio yet.
 
 ## Reader checks
 
@@ -20,4 +61,4 @@ dotnet run --project Tests/Probe.csproj
 dotnet run --project Tests/Probe.csproj -- "/path/to/game/re_chunk_000.pak"
 ```
 
-The first command checks synthetic stored and compressed textures and malformed ranges. The second also reads the full top mip of each recognized texture without exporting game files.
+The first command checks synthetic meshes, stored and compressed textures, and malformed ranges. The second also checks model indices and reads the full top mip of each recognized texture without exporting game files.

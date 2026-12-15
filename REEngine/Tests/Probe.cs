@@ -65,6 +65,7 @@ class Probe
 
 	static void Main( string[] args )
 	{
+		MeshChecks.Run();
 		Fixture( false );
 		Fixture( true );
 		Console.WriteLine( "Fixtures passed" );
@@ -72,18 +73,26 @@ class Probe
 		{
 			using var file = File.OpenRead( path );
 			var entries = PakEntry.Index( path, file );
-			int count = 0;
+			int count = 0, models = 0;
 			long bytes = 0;
 			foreach ( var entry in entries )
 			{
-				var tex = Tex.Parse( entry.Read( file, 56 ), entry.Length );
+				var header = entry.Read( file, 56 );
+				if ( ReMesh.Supported( header, entry.Length ) )
+				{
+					var mesh = new ReMesh( entry.Read( file, (int)entry.Length ) );
+					Check( mesh.Indices.All( i => i >= 0 && i < mesh.Vertices.Count ) );
+					models++;
+					continue;
+				}
+				var tex = Tex.Parse( header, entry.Length );
 				if ( tex == null ) continue;
 				if ( count == 0 ) Console.WriteLine( $"First: {entry.Hash:x16} {tex.Width}x{tex.Height} {(int)tex.Format}" );
 				Check( entry.Read( file, tex.Offset + tex.Size ) != null );
 				count++;
 				bytes += tex.Size;
 			}
-			Console.WriteLine( $"{Path.GetFileName( path )}: {entries.Count} entries, {count} 2D textures, {bytes} pixel bytes" );
+			Console.WriteLine( $"{Path.GetFileName( path )}: {entries.Count} entries, {models} models, {count} 2D textures, {bytes} pixel bytes" );
 		}
 	}
 }

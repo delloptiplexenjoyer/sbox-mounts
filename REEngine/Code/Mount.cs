@@ -38,15 +38,16 @@ namespace REEngine
 			var chunks = files.FindFile( "/", "re_chunk_*.pak", false )
 				.OrderBy( p => p.Contains( ".patch_" ) )
 				.ThenBy( p => p, StringComparer.OrdinalIgnoreCase );
-			int count = Register( context, chunks, "textures" );
+			int count = Register( context, chunks, "" );
 			foreach ( var path in dlc )
-				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/textures" );
+				count += Register( context, new[] { path }, System.IO.Path.GetFileNameWithoutExtension( path ) + "/" );
 			IsMounted = count > 0;
 			return Task.CompletedTask;
 		}
 
 		int Register( MountContext context, IEnumerable<string> archives, string folder )
 		{
+			var models = new Dictionary<ulong, ModelLoader>();
 			var textures = new Dictionary<ulong, TexLoader>();
 			foreach ( var path in archives )
 			{
@@ -57,9 +58,17 @@ namespace REEngine
 					foreach ( var entry in PakEntry.Index( path, stream ) )
 					{
 						textures.Remove( entry.Hash );
+						models.Remove( entry.Hash );
 						try
 						{
-							var tex = Tex.Parse( entry.Read( stream, 56 ), entry.Length );
+							var header = entry.Read( stream, 56 );
+							if ( ReMesh.Supported( header, entry.Length ) )
+							{
+								var prefix = entry.Read( stream, (int)Math.Min( entry.Length, 16384 ) );
+								models[entry.Hash] = new ModelLoader( entry, ReMesh.Label( prefix ) );
+								continue;
+							}
+							var tex = Tex.Parse( header, entry.Length );
 							if ( tex != null ) textures[entry.Hash] = new TexLoader( entry, tex );
 						}
 						catch ( InvalidDataException ) { /* Bad deflate stream. Continue with the next entry. */ }
@@ -71,9 +80,43 @@ namespace REEngine
 			foreach ( var pair in textures )
 			{
 				string hash = pair.Key.ToString( "x16" );
-				context.Add( ResourceType.Texture, $"{folder}/{hash.Substring( 0, 2 )}/{hash}.vtex", pair.Value );
+				context.Add( ResourceType.Texture, $"{folder}textures/{hash.Substring( 0, 2 )}/{hash}.vtex", pair.Value );
 			}
-			return textures.Count;
+			foreach ( var pair in models )
+			{
+				var loader = pair.Value;
+				context.Add( ResourceType.Model, $"{folder}models/{loader.Label}_{pair.Key:x16}.vmdl", loader );
+			}
+			return textures.Count + models.Count;
+		}
+
+		sealed class ModelLoader : ResourceLoader<ReMount>
+		{
+			readonly PakEntry entry;
+			public readonly string Label;
+
+			public ModelLoader( PakEntry entry, string label )
+			{
+				this.entry = entry;
+				Label = label;
+				Flags = ResourceFlags.NeverRagdoll;
+			}
+
+			protected override object Load()
+			{
+				try
+				{
+					using var stream = Host.files.OpenRead( entry.Archive );
+					if ( stream == null ) return null;
+					var data = entry.Read( stream, (int)entry.Length );
+					return new ReMesh( data ).Build();
+				}
+				catch ( Exception ex ) when ( ex is IOException || ex is InvalidDataException )
+				{
+					Log.Warning( $"Cannot load model {entry.Hash:x16} in {entry.Archive}: {ex.Message}" );
+					return null;
+				}
+			}
 		}
 
 		sealed class TexLoader : ResourceLoader<ReMount>

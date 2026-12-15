@@ -6,6 +6,14 @@ Players can then use that content in the Sandbox mode and other workshop games.
 
 See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn more.
 
+## RE Engine installation
+
+This fork adds experimental RE7 static props and textures. Close s&box before updating. Copy the compiled `package.local.reengine.dll` to `mounts/REEngine/` in the s&box installation, then restart and enable **Resident Evil 7 biohazard** in Sandbox.
+
+- [Linux build and installation](REEngine/README.md#linux)
+- [Windows build and installation](REEngine/README.md#windows)
+- [Verify the mount and spawn a test prop](REEngine/README.md#verify-in-sandbox)
+
 ## Supported games
 
 **We support 55 of the 152,290 games released on Steam. Only 152,235 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
