@@ -52,26 +52,19 @@ static class HandChecks
 		var target = new Transform( HandRig.Palm( World( a ), World( b ), World( c ) ), Rotation.Identity );
 		Check( (ReHeldModel.ViewPosition( root, target, offset ) - palm - offset).Length < 0.001f );
 
-		// Binding cancels the original wrist axes but preserves subsequent motion.
-		var wrist = new Transform( palm, Rotation.FromYaw( 180 ) );
-		var facing = Rotation.FromYaw( 180 );
-		var relative = ReHeldModel.BindToHand( wrist, palm + offset, facing );
-		var rest = wrist.ToWorld( relative );
-		Check( (rest.Position - palm - offset).Length < 0.001f );
-		Check( (rest.Rotation.Forward - facing.Forward).Length < 0.001f );
-		var turn = Rotation.FromPitch( -15 );
-		var moved = new Transform( palm + Vector3.Up, turn * wrist.Rotation ).ToWorld( relative );
-		Check( (moved.Position - palm - Vector3.Up - turn * offset).Length < 0.001f );
-		Check( (moved.Rotation.Forward - turn * facing.Forward).Length < 0.001f );
-
-		// A wrist twist during recoil must not bank the first-person model.
-		var kick = Rotation.FromYaw( 9 ) * Rotation.FromPitch( -18 );
+		// An arbitrary equip pose must never leave residual yaw or roll.
+		var rest = Rotation.FromYaw( 133 ) * Rotation.FromRoll( 57 );
+		var kick = Rotation.FromPitch( -18 );
 		foreach ( var roll in new[] { -55f, 0f, 42f } )
 		{
-			var current = kick * Rotation.FromRoll( roll ) * wrist.Rotation;
-			var corrected = ReHeldModel.Upright( current * wrist.Rotation.Inverse );
+			var current = Rotation.FromYaw( 22 ) * kick * Rotation.FromRoll( roll ) * rest;
+			var motion = current * rest.Inverse;
+			var corrected = ReHeldModel.ViewKick( motion, 0.2f );
 			Check( (corrected.Forward - kick.Forward).Length < 0.001f );
 			Check( (corrected.Up - kick.Up).Length < 0.001f );
+			var idle = ReHeldModel.ViewKick( motion, 0 );
+			Check( (idle.Forward - Vector3.Forward).Length < 0.001f );
+			Check( (idle.Up - Vector3.Up).Length < 0.001f );
 		}
 
 		// Synthetic two-frame rig. Bone 1 inherits the animated root transform.

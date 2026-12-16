@@ -295,11 +295,6 @@ namespace REEngine
 		SkinnedModelRenderer viewArms;
 		Vector3 palmOffset, tipOffset;
 
-		// Convert the neutral view pose to wrist space once. Parenting then
-		// carries both the model and effect through the full animation.
-		internal static Transform BindToHand( Transform wrist, Vector3 position, Rotation facing ) =>
-			wrist.ToLocal( new Transform( position, facing ) );
-
 		internal static Vector3 ViewPosition( Transform root, Transform anchor, Vector3 offset ) =>
 			root.ToLocal( anchor ).Position + offset;
 
@@ -319,14 +314,17 @@ namespace REEngine
 			return true;
 		}
 
-		// Keep pitch and yaw from the animation, but keep the top of the
-		// held visual upright in view space even when the wrist twists.
-		internal static Rotation Upright( Rotation motion ) =>
-			Rotation.LookAt( motion.Forward, Vector3.Up );
+		// The hand drives translation continuously. Only sample pitch relative to
+		// the pre-shot pose, so an equip or idle twist cannot change view facing.
+		internal static Rotation ViewKick( Rotation motion, float remaining )
+		{
+			if ( remaining <= 0 ) return Rotation.Identity;
+			return Rotation.FromPitch( motion.Angles().pitch * Math.Clamp( remaining / 0.12f, 0f, 1f ) );
+		}
 
-		GameObject gripPivot;
-		Rotation neutralWrist;
-		bool bound, warned;
+		Rotation wristPose = Rotation.Identity, beforeShot = Rotation.Identity;
+		float kickEnd;
+		bool reportedGrip, warned;
 		float? readyAt;
 
 		protected override void OnUpdate()
@@ -337,13 +335,6 @@ namespace REEngine
 
 		internal void AlignView()
 		{
-			if ( bound )
-			{
-				if ( !gripPivot.IsValid() ) return;
-				var current = GameObject.WorldTransform.ToLocal( gripPivot.Parent.WorldTransform ).Rotation;
-				gripPivot.LocalRotation = current.Inverse * Upright( current * neutralWrist.Inverse );
-				return;
-			}
 			if ( !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
 			readyAt ??= Time.Now + 0.45f;
 			var root = GameObject.WorldTransform;
@@ -357,22 +348,15 @@ namespace REEngine
 
 			var palm = ViewPosition( root, anchor, Vector3.Zero );
 			if ( !(palm.Length > 0.01f && palm.Length < 100f) ) { WarnGrip( $"invalid palm {palm}" ); return; }
-			viewBody.LocalPosition = palm + palmOffset;
-			MuzzleGameObject.LocalPosition = palm + tipOffset;
-			if ( Time.Now < readyAt.Value ) return;
-			if ( !wrist.IsValid() ) { WarnGrip( "tracking palm without wrist object" ); return; }
-			var local = root.ToLocal( wrist.WorldTransform );
-			if ( !((local.Position - palm).Length < 12f) ) { WarnGrip( $"wrist {local.Position} palm {palm}" ); return; }
-
-			neutralWrist = local.Rotation;
-			gripPivot = new GameObject( wrist, true, "View palm" );
-			gripPivot.LocalTransform = BindToHand( local, palm, Rotation.Identity );
-			viewBody.SetParent( gripPivot, false );
-			viewBody.LocalPosition = palmOffset;
-			MuzzleGameObject.SetParent( gripPivot, false );
-			MuzzleGameObject.LocalPosition = tipOffset;
-			bound = true;
-			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} bound to {wrist.Name} via {source} offset={palmOffset}" );
+			if ( wrist.IsValid() ) wristPose = root.ToLocal( wrist.WorldTransform ).Rotation;
+			var kick = ViewKick( wristPose * beforeShot.Inverse, kickEnd - Time.Now );
+			viewBody.LocalRotation = kick * Rotation.FromYaw( 180 );
+			viewBody.LocalPosition = palm + kick * palmOffset;
+			MuzzleGameObject.LocalRotation = kick;
+			MuzzleGameObject.LocalPosition = palm + kick * tipOffset;
+			if ( reportedGrip ) return;
+			reportedGrip = true;
+			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} tracking {source} in view space offset={palmOffset}" );
 		}
 
 		void WarnGrip( string reason )
@@ -385,6 +369,8 @@ namespace REEngine
 		internal void Play()
 		{
 			if ( !joint.IsValid() ) joint = GetComponentInChildren<ReJointPlayback>();
+			if ( Time.Now >= kickEnd ) beforeShot = wristPose;
+			kickEnd = Time.Now + 0.45f;
 			joint?.Begin( false );
 			flashEnd = Time.Now + 0.05f;
 			if ( Flash.IsValid() ) Flash.Enabled = true;
