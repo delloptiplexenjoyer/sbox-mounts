@@ -265,10 +265,12 @@ namespace REEngine
 				skeleton.Model = source.Model;
 				skeleton.Animation.Graph = source.Animation.Graph;
 				skeleton.UseAnimGraph = true;
+				skeleton.CreateBoneObjects = true;
 				var arms = new GameObject( driver, true, "Sandbox arms" ).Components.Create<SkinnedModelRenderer>();
 				arms.RenderType = ModelRenderer.ShadowRenderType.Off;
 				arms.Model = hands;
 				arms.BoneMergeTarget = skeleton;
+				arms.CreateBoneObjects = true;
 				viewBody = body;
 				viewArms = arms;
 				palmOffset = offset;
@@ -293,8 +295,11 @@ namespace REEngine
 		SkinnedModelRenderer viewArms;
 		Vector3 palmOffset, tipOffset;
 
-		// Each rig has its own wrist axes. Only inherit the animated position.
-		// The view root already supplies orientation and the mesh has its axis correction.
+		// Convert the neutral view pose to wrist space once. Parenting then
+		// carries both the model and effect through the full animation.
+		internal static Transform BindToHand( Transform wrist, Vector3 position, Rotation facing ) =>
+			wrist.ToLocal( new Transform( position, facing ) );
+
 		internal static Vector3 ViewPosition( Transform root, Transform anchor, Vector3 offset ) =>
 			root.ToLocal( anchor ).Position + offset;
 
@@ -314,30 +319,52 @@ namespace REEngine
 			return true;
 		}
 
-		string lastAnchor;
-		protected override void OnPreRender()
+		bool bound, warned;
+		float? readyAt;
+
+		protected override void OnUpdate()
 		{
-			base.OnPreRender();
-			if ( !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
+			base.OnUpdate();
+			AlignView();
+		}
 
+		internal void AlignView()
+		{
+			if ( bound || !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
+			readyAt ??= Time.Now + 0.45f;
+			var root = GameObject.WorldTransform;
+			var wrist = Renderer.GetBoneObject( "hand_R" ) ?? viewArms.GetBoneObject( "hand_R" ) ?? Renderer.GetBoneObject( "hold_R" );
 			string source;
-			if ( TryPalm( viewArms, out var anchor ) ) source = "arms palm";
-			else if ( TryPalm( Renderer, out anchor ) ) source = "driver palm";
+			if ( TryPalm( Renderer, out var anchor ) ) source = "driver palm";
+			else if ( TryPalm( viewArms, out anchor ) ) source = "arms palm";
 			else if ( Renderer.TryGetBoneTransform( "hold_R", out anchor ) ) source = "hold_R";
-			else if ( Renderer.TryGetBoneTransform( "hand_R", out anchor ) ||
-				viewArms.TryGetBoneTransform( "hand_R", out anchor ) ) source = "hand_R";
-			else if ( Renderer.TryGetBoneTransform( "weapon_root", out anchor ) ) source = "weapon_root";
-			else return;
+			else if ( wrist.IsValid() ) { anchor = wrist.WorldTransform; source = wrist.Name; }
+			else { WarnGrip( "missing wrist and palm" ); return; }
 
-			var position = ViewPosition( GameObject.WorldTransform, anchor, palmOffset );
-			if ( !(position.Length > 0.01f && position.Length < 100f) ) return;
-			if ( lastAnchor != source )
-			{
-				lastAnchor = source;
-				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} {source} offset={palmOffset}" );
-			}
-			viewBody.LocalPosition = position;
-			MuzzleGameObject.LocalPosition = position + tipOffset - palmOffset;
+			var palm = ViewPosition( root, anchor, Vector3.Zero );
+			if ( !(palm.Length > 0.01f && palm.Length < 100f) ) { WarnGrip( $"invalid palm {palm}" ); return; }
+			viewBody.LocalPosition = palm + palmOffset;
+			MuzzleGameObject.LocalPosition = palm + tipOffset;
+			if ( Time.Now < readyAt.Value ) return;
+			if ( !wrist.IsValid() ) { WarnGrip( "tracking palm without wrist object" ); return; }
+			var local = root.ToLocal( wrist.WorldTransform );
+			if ( !((local.Position - palm).Length < 12f) ) { WarnGrip( $"wrist {local.Position} palm {palm}" ); return; }
+
+			var bodyPose = BindToHand( local, viewBody.LocalPosition, viewBody.LocalRotation );
+			var effectPose = BindToHand( local, MuzzleGameObject.LocalPosition, MuzzleGameObject.LocalRotation );
+			viewBody.SetParent( wrist, false );
+			viewBody.LocalTransform = bodyPose;
+			MuzzleGameObject.SetParent( wrist, false );
+			MuzzleGameObject.LocalTransform = effectPose;
+			bound = true;
+			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} bound to {wrist.Name} via {source} offset={palmOffset}" );
+		}
+
+		void WarnGrip( string reason )
+		{
+			if ( warned || Time.Now < readyAt.Value ) return;
+			warned = true;
+			Sandbox.Internal.GlobalSystemNamespace.Log.Warning( $"RE first person grip {PosePrefab} {reason}" );
 		}
 
 		internal void Play()
@@ -483,6 +510,12 @@ namespace REEngine
 			// The pickup is a separate visual and must not obstruct the player's trace.
 			GetComponent<ModelRenderer>( true ).Enabled = false;
 			GetComponent<BoxCollider>( true ).Enabled = false;
+		}
+
+		protected override void PlaceViewModel( CameraComponent camera, in CameraView view )
+		{
+			base.PlaceViewModel( camera, in view );
+			ViewModel?.GetComponent<ReHeldModel>()?.AlignView();
 		}
 
 		protected override void Think()
