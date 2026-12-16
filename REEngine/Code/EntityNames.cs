@@ -7,6 +7,7 @@ namespace REEngine
 	// Read only the shared resource tables. No game scripts or serialized components are run.
 	internal sealed class EntityNames
 	{
+		internal readonly Dictionary<ulong, string> Environments = new();
 		readonly Dictionary<ulong, string> names = new();
 		readonly HashSet<string> seen = new( StringComparer.OrdinalIgnoreCase );
 		internal string Find( ulong key, string fallback ) => names.TryGetValue( key, out var name ) ? name : fallback;
@@ -34,7 +35,12 @@ namespace REEngine
 					int first = path.LastIndexOf( '/' ) + 1;
 					string name = path.Substring( first, path.Length - first - 5 );
 					foreach ( var suffix in new[] { ".220128762", ".2109148288", ".2101050001", ".1808312334" } )
-						names[Materials.Key( "natives/stm/" + path + suffix )] = name;
+					{
+						ulong key = Materials.Key( "natives/stm/" + path + suffix );
+						names[key] = name;
+						if ( path.StartsWith( "Environment/mesh/", StringComparison.OrdinalIgnoreCase ) )
+							Environments[key] = name;
+					}
 					break;
 				}
 			}

@@ -44,6 +44,14 @@ if ($LASTEXITCODE -eq 0) {
 
 On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a_mat_826e05a6a5964740.vmdl`. Names come from the first material label when available, followed by the archive hash. DLC uses separate folders. The spawn menu shows one model per archive path hash, preferring the base game. Repeated copies can supply missing textures and remain available through their original URLs and the editor Asset Browser. A texture example is `mount://re7/textures/7d/7d3c227d5468bb19.vtex`.
 
+## RE7 map sections
+
+Open **Sandbox → Spawn menu → Entities → Resident Evil 7 biohazard**. Search for **RE7 Trailer** for a small test or **RE7 Guest House** for the nine-piece interior. Place one section at a time on a large flat area. The thumbnail shows one piece, so allow extra space around the preview. Undo removes the entire section. Large sections such as the Wrecked Ship can take time to load.
+
+These are static prefabs, not standalone entries in the map selector. For example, the Guest House uses `mount://re7/maps/guest_house.prefab`. The importer reads environment references from the local game files, groups known room names and restores their shared coordinates. Each section has its own placement origin. Render triangles supply collision, so small details can snag players. Bring a light for dark interiors.
+
+The first pass covers 18 sections including the Guest House, Main House, Old House, yard, greenhouse, barn, ship and mines. It does not reconstruct placed furniture, doors, lighting, navigation, scripts or spawn points. Alternate timeline meshes and distant proxies are filtered by name. Some variants may be missing or overlap. Other RE Engine games need their own layout rules.
+
 ## Interactive entities
 
 Enable the mount, open **Sandbox → Spawn menu → Entities**, then select the mounted game. The Models tab still spawns ordinary props. Try **Office Chair**, **Lamp**, and **Herb** in Entities.
@@ -72,7 +80,7 @@ This first pass uses static poses and ground navigation, including for winged in
 - MESH version 21041600 uses the first main LOD, vertex normals, tangents and UVs. Props are centered and converted from meters to inches. Each has a box collider. The renderer draws separate index ranges for the mesh material slots. Skinned models appear in their stored pose.
 - The other profiles in `Mounts/<game>/Mount.cs` are experimental. Each supplies a Steam app ID, title and unique mount identifier to the shared reader. Add a subclass for each additional Steam title. Check the archive and TEX versions before claiming support.
 - The reader handles plain KPKA 4.0 directories with stored or raw Deflate entries. Numbered patches take precedence over base chunks. Empty patches are ignored. Protected directories, Zstandard and other codecs are unsupported.
-- Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. Full mip chains, cubemaps, maps, animation and audio are still unsupported.
+- Only single-image 2D TEX entries with a tightly packed first mip are registered. Supported pixel layouts include RGBA8, BC1–5 UNORM and BC7. Linear and sRGB variants currently share a format. Full mip chains, cubemaps, complete playable levels and audio are still unsupported.
 
 ## RE7 base colors
 

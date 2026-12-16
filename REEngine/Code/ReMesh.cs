@@ -246,7 +246,7 @@ namespace REEngine
 			return true;
 		}
 
-		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind )
+		internal Model Build( Func<string, ICollection<string>, string> resolve, Func<string, Material> bind, bool architecture = false )
 		{
 			var fallback = Material.Load( "materials/dev/gray_75.vmat" );
 			var mesh = new Mesh();
@@ -259,6 +259,8 @@ namespace REEngine
 				mesh.AddSubMesh( material ?? fallback, part.Start, part.Count );
 			}
 			mesh.Bounds = new BBox( Min, Max );
+			if ( architecture )
+				return Model.Builder.AddMesh( mesh ).AddCollisionMesh( Vertices.ConvertAll( v => v.Position ), Indices ).Create();
 			var halfSize = Vector3.Max( Max, new Vector3( 0.25f ) );
 			return Model.Builder.AddMesh( mesh ).AddCollisionBox( halfSize, Vector3.Zero ).Create();
 		}

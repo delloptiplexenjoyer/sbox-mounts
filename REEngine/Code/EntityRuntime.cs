@@ -20,6 +20,8 @@ namespace REEngine
 				return;
 			}
 			renderer.Model = model;
+			var collision = GetComponent<ModelCollider>();
+			if ( collision != null ) collision.Model = model;
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE Engine entity spawned {ModelPath}" );
 		}
 	}
