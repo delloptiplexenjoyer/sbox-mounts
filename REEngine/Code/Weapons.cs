@@ -298,20 +298,44 @@ namespace REEngine
 		internal static Vector3 ViewPosition( Transform root, Transform anchor, Vector3 offset ) =>
 			root.ToLocal( anchor ).Position + offset;
 
+		// Match the three landmarks used by HandRig.Register on the source clip.
+		// Sample a complete set from one renderer to avoid mixing animation frames.
+		static bool TryPalm( SkinnedModelRenderer rig, out Transform anchor )
+		{
+			anchor = default;
+			if ( !rig.TryGetBoneTransform( "finger_middle_0_R", out var middle ) ||
+				!rig.TryGetBoneTransform( "finger_thumb_1_R", out var thumb ) ||
+				!rig.TryGetBoneTransform( "finger_middle_1_R", out var curled ) ) return false;
+
+			var span = (middle.Position - curled.Position).Length;
+			if ( !(span > 0.01f && span < 10f && (thumb.Position - middle.Position).Length < 12f) )
+				return false;
+			anchor = new Transform( HandRig.Palm( middle.Position, thumb.Position, curled.Position ), Rotation.Identity );
+			return true;
+		}
+
+		string lastAnchor;
 		protected override void OnPreRender()
 		{
 			base.OnPreRender();
 			if ( !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
 
-			// Bone objects may be absent or the graph may still be initializing.
-			// Keep the arms alive and retry on the next rendered frame.
-			if ( !Renderer.TryGetBoneTransform( "hold_R", out var anchor ) &&
-				!Renderer.TryGetBoneTransform( "hand_R", out anchor ) &&
-				!viewArms.TryGetBoneTransform( "hand_R", out anchor ) &&
-				!Renderer.TryGetBoneTransform( "weapon_root", out anchor ) ) return;
+			string source;
+			if ( TryPalm( viewArms, out var anchor ) ) source = "arms palm";
+			else if ( TryPalm( Renderer, out anchor ) ) source = "driver palm";
+			else if ( Renderer.TryGetBoneTransform( "hold_R", out anchor ) ) source = "hold_R";
+			else if ( Renderer.TryGetBoneTransform( "hand_R", out anchor ) ||
+				viewArms.TryGetBoneTransform( "hand_R", out anchor ) ) source = "hand_R";
+			else if ( Renderer.TryGetBoneTransform( "weapon_root", out anchor ) ) source = "weapon_root";
+			else return;
 
 			var position = ViewPosition( GameObject.WorldTransform, anchor, palmOffset );
-			if ( position.Length < 0.01f || position.Length > 100f ) return;
+			if ( !(position.Length > 0.01f && position.Length < 100f) ) return;
+			if ( lastAnchor != source )
+			{
+				lastAnchor = source;
+				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} {source} offset={palmOffset}" );
+			}
 			viewBody.LocalPosition = position;
 			MuzzleGameObject.LocalPosition = position + tipOffset - palmOffset;
 		}

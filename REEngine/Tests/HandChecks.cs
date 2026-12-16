@@ -44,6 +44,14 @@ static class HandChecks
 			Check( (ReHeldModel.ViewPosition( root, bone, offset ) - palm - offset).Length < 0.001f );
 		}
 
+		// Match the same three landmarks across source and animated view space.
+		var a = palm + new Vector3( 1, 1, 0 );
+		var b = palm + new Vector3( -1, 1, 1 );
+		var c = palm + new Vector3( 0, -2, -1 );
+		Vector3 World( Vector3 point ) => root.ToWorld( new Transform( point, Rotation.Identity ) ).Position;
+		var target = new Transform( HandRig.Palm( World( a ), World( b ), World( c ) ), Rotation.Identity );
+		Check( (ReHeldModel.ViewPosition( root, target, offset ) - palm - offset).Length < 0.001f );
+
 		// Synthetic two-frame rig. Bone 1 inherits the animated root transform.
 		var data = new byte[12288];
 		void Put( int at, int value ) => BitConverter.GetBytes( value ).CopyTo( data, at );

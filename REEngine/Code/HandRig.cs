@@ -20,9 +20,12 @@ namespace REEngine
 				!clip.Bones.TryGetValue( "R_Thumb2", out int thumb ) ||
 				!clip.Bones.TryGetValue( "R_MiddleF2", out int curled ) ) return;
 			Vector3 Point( int bone ) => View( pose[bone].Translation - pose[clip.Anchor].Translation ) * 39.370079f;
-			var palm = (Point( middle ) + Point( thumb ) + Point( curled )) / 3;
+			var palm = Palm( Point( middle ), Point( thumb ), Point( curled ) );
 			lock ( offsets ) offsets[path] = pivot - palm;
 		}
+
+		internal static Vector3 Palm( Vector3 middle, Vector3 thumb, Vector3 curled ) =>
+			(middle + thumb + curled) / 3;
 
 		internal static Vector3 Offset( string path, Vector3 center, Vector3 fallback )
 		{
