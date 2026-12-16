@@ -295,17 +295,33 @@ namespace REEngine
 		SkinnedModelRenderer viewArms;
 		Vector3 palmOffset, tipOffset;
 
-		internal static Vector3 ViewPosition( Transform root, Transform anchor, Vector3 offset ) =>
-			root.ToLocal( anchor ).Position + offset;
+		// Bone world matrices can still include the previous camera pose when
+		// PlaceViewModel runs. Compose only parent-local animation transforms.
+		internal static Transform ComposeBone( Transform parent, Transform child ) =>
+			parent.ToWorld( child );
+
+		static bool TryViewBone( SkinnedModelRenderer rig, string name, out Transform pose )
+		{
+			pose = default;
+			var bone = rig.Model.Bones.GetBone( name );
+			if ( bone == null || !rig.TryGetBoneTransformLocal( name, out pose ) ) return false;
+			for ( var parent = bone.Parent; parent != null; parent = parent.Parent )
+			{
+				if ( !rig.TryGetBoneTransformLocal( parent.NameToken, out var local ) ) return false;
+				pose = ComposeBone( local, pose );
+			}
+			// Both rig objects are identity children of the first-person root.
+			return true;
+		}
 
 		// Match the three landmarks used by HandRig.Register on the source clip.
 		// Sample a complete set from one renderer to avoid mixing animation frames.
 		static bool TryPalm( SkinnedModelRenderer rig, out Transform anchor )
 		{
 			anchor = default;
-			if ( !rig.TryGetBoneTransform( "finger_middle_0_R", out var middle ) ||
-				!rig.TryGetBoneTransform( "finger_thumb_1_R", out var thumb ) ||
-				!rig.TryGetBoneTransform( "finger_middle_1_R", out var curled ) ) return false;
+			if ( !TryViewBone( rig, "finger_middle_0_R", out var middle ) ||
+				!TryViewBone( rig, "finger_thumb_1_R", out var thumb ) ||
+				!TryViewBone( rig, "finger_middle_1_R", out var curled ) ) return false;
 
 			var span = (middle.Position - curled.Position).Length;
 			if ( !(span > 0.01f && span < 10f && (thumb.Position - middle.Position).Length < 12f) )
@@ -337,18 +353,18 @@ namespace REEngine
 		{
 			if ( !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
 			readyAt ??= Time.Now + 0.45f;
-			var root = GameObject.WorldTransform;
-			var wrist = Renderer.GetBoneObject( "hand_R" ) ?? viewArms.GetBoneObject( "hand_R" ) ?? Renderer.GetBoneObject( "hold_R" );
+			var hasWrist = TryViewBone( Renderer, "hand_R", out var wrist ) ||
+				TryViewBone( viewArms, "hand_R", out wrist );
 			string source;
 			if ( TryPalm( Renderer, out var anchor ) ) source = "driver palm";
 			else if ( TryPalm( viewArms, out anchor ) ) source = "arms palm";
-			else if ( Renderer.TryGetBoneTransform( "hold_R", out anchor ) ) source = "hold_R";
-			else if ( wrist.IsValid() ) { anchor = wrist.WorldTransform; source = wrist.Name; }
+			else if ( TryViewBone( Renderer, "hold_R", out anchor ) ) source = "hold_R";
+			else if ( hasWrist ) { anchor = wrist; source = "hand_R"; }
 			else { WarnGrip( "missing wrist and palm" ); return; }
 
-			var palm = ViewPosition( root, anchor, Vector3.Zero );
+			var palm = anchor.Position;
 			if ( !(palm.Length > 0.01f && palm.Length < 100f) ) { WarnGrip( $"invalid palm {palm}" ); return; }
-			if ( wrist.IsValid() ) wristPose = root.ToLocal( wrist.WorldTransform ).Rotation;
+			if ( hasWrist ) wristPose = wrist.Rotation;
 			var kick = ViewKick( wristPose * beforeShot.Inverse, kickEnd - Time.Now );
 			viewBody.LocalRotation = kick * Rotation.FromYaw( 180 );
 			viewBody.LocalPosition = palm + kick * palmOffset;
@@ -356,7 +372,7 @@ namespace REEngine
 			MuzzleGameObject.LocalPosition = palm + kick * tipOffset;
 			if ( reportedGrip ) return;
 			reportedGrip = true;
-			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} tracking {source} in view space offset={palmOffset}" );
+			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} tracking {source} from local bones offset={palmOffset}" );
 		}
 
 		void WarnGrip( string reason )

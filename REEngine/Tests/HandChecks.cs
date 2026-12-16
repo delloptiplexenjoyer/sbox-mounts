@@ -35,22 +35,24 @@ static class HandChecks
 		var offset = HandRig.GripOffset( center, first.Pivot );
 		Check( (offset + new Vector3( 2, -3, -4 ) - first.Pivot).Length < 0.0001f );
 
-		// A reversed wrist must not flip the offset when the camera turns.
-		var root = new Transform( new Vector3( 100, 20, 30 ), Rotation.FromYaw( 90 ) );
+		// Build the palm before camera placement. A turn between animation and
+		// display must move the visible hand and held visual by the same amount.
 		var palm = new Vector3( 12, -4, -6 );
-		foreach ( var yaw in new[] { 0f, 90f, 180f } )
+		var arm = new Transform( palm - Vector3.Up, Rotation.FromYaw( 90 ) );
+		var wrist = new Transform( Vector3.Up, Rotation.FromYaw( 90 ) );
+		Vector3 Finger( Vector3 p ) => ReHeldModel.ComposeBone( arm,
+			ReHeldModel.ComposeBone( wrist, new Transform( p, Rotation.Identity ) ) ).Position;
+		var grip = HandRig.Palm( Finger( new Vector3( 1, 1, 0 ) ),
+			Finger( new Vector3( -1, 1, 1 ) ), Finger( new Vector3( 0, -2, -1 ) ) );
+		foreach ( var yaw in new[] { 0f, 90f, -120f, 180f } )
 		{
-			var bone = root.ToWorld( new Transform( palm, Rotation.FromYaw( yaw ) ) );
-			Check( (ReHeldModel.ViewPosition( root, bone, offset ) - palm - offset).Length < 0.001f );
+			var view = new Transform( new Vector3( 100, 20, 30 ), Rotation.FromYaw( yaw ) * Rotation.FromPitch( 35 ) );
+			var visual = view.ToWorld( new Transform( grip + offset, Rotation.Identity ) );
+			var hand = view.ToWorld( arm ).ToWorld( wrist );
+			Check( (visual.Position - hand.Position - view.Rotation * offset).Length < 0.001f );
 		}
-
-		// Match the same three landmarks across source and animated view space.
-		var a = palm + new Vector3( 1, 1, 0 );
-		var b = palm + new Vector3( -1, 1, 1 );
-		var c = palm + new Vector3( 0, -2, -1 );
-		Vector3 World( Vector3 point ) => root.ToWorld( new Transform( point, Rotation.Identity ) ).Position;
-		var target = new Transform( HandRig.Palm( World( a ), World( b ), World( c ) ), Rotation.Identity );
-		Check( (ReHeldModel.ViewPosition( root, target, offset ) - palm - offset).Length < 0.001f );
+		arm = new Transform( arm.Position + Vector3.Up, arm.Rotation );
+		Check( (Finger( Vector3.Zero ) - palm - Vector3.Up).Length < 0.001f );
 
 		// An arbitrary equip pose must never leave residual yaw or roll.
 		var rest = Rotation.FromYaw( 133 ) * Rotation.FromRoll( 57 );
