@@ -64,6 +64,16 @@ static class HandChecks
 		Check( (moved.Position - palm - Vector3.Up - turn * offset).Length < 0.001f );
 		Check( (moved.Rotation.Forward - turn * facing.Forward).Length < 0.001f );
 
+		// A wrist twist during recoil must not bank the first-person model.
+		var kick = Rotation.FromYaw( 9 ) * Rotation.FromPitch( -18 );
+		foreach ( var roll in new[] { -55f, 0f, 42f } )
+		{
+			var current = kick * Rotation.FromRoll( roll ) * wrist.Rotation;
+			var corrected = ReHeldModel.Upright( current * wrist.Rotation.Inverse );
+			Check( (corrected.Forward - kick.Forward).Length < 0.001f );
+			Check( (corrected.Up - kick.Up).Length < 0.001f );
+		}
+
 		// Synthetic two-frame rig. Bone 1 inherits the animated root transform.
 		var data = new byte[12288];
 		void Put( int at, int value ) => BitConverter.GetBytes( value ).CopyTo( data, at );

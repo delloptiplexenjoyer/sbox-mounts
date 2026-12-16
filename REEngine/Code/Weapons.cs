@@ -319,6 +319,13 @@ namespace REEngine
 			return true;
 		}
 
+		// Keep pitch and yaw from the animation, but keep the top of the
+		// held visual upright in view space even when the wrist twists.
+		internal static Rotation Upright( Rotation motion ) =>
+			Rotation.LookAt( motion.Forward, Vector3.Up );
+
+		GameObject gripPivot;
+		Rotation neutralWrist;
 		bool bound, warned;
 		float? readyAt;
 
@@ -330,7 +337,14 @@ namespace REEngine
 
 		internal void AlignView()
 		{
-			if ( bound || !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
+			if ( bound )
+			{
+				if ( !gripPivot.IsValid() ) return;
+				var current = GameObject.WorldTransform.ToLocal( gripPivot.Parent.WorldTransform ).Rotation;
+				gripPivot.LocalRotation = current.Inverse * Upright( current * neutralWrist.Inverse );
+				return;
+			}
+			if ( !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
 			readyAt ??= Time.Now + 0.45f;
 			var root = GameObject.WorldTransform;
 			var wrist = Renderer.GetBoneObject( "hand_R" ) ?? viewArms.GetBoneObject( "hand_R" ) ?? Renderer.GetBoneObject( "hold_R" );
@@ -350,12 +364,13 @@ namespace REEngine
 			var local = root.ToLocal( wrist.WorldTransform );
 			if ( !((local.Position - palm).Length < 12f) ) { WarnGrip( $"wrist {local.Position} palm {palm}" ); return; }
 
-			var bodyPose = BindToHand( local, viewBody.LocalPosition, viewBody.LocalRotation );
-			var effectPose = BindToHand( local, MuzzleGameObject.LocalPosition, MuzzleGameObject.LocalRotation );
-			viewBody.SetParent( wrist, false );
-			viewBody.LocalTransform = bodyPose;
-			MuzzleGameObject.SetParent( wrist, false );
-			MuzzleGameObject.LocalTransform = effectPose;
+			neutralWrist = local.Rotation;
+			gripPivot = new GameObject( wrist, true, "View palm" );
+			gripPivot.LocalTransform = BindToHand( local, palm, Rotation.Identity );
+			viewBody.SetParent( gripPivot, false );
+			viewBody.LocalPosition = palmOffset;
+			MuzzleGameObject.SetParent( gripPivot, false );
+			MuzzleGameObject.LocalPosition = tipOffset;
 			bound = true;
 			Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person grip {PosePrefab} bound to {wrist.Name} via {source} offset={palmOffset}" );
 		}
