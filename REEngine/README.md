@@ -44,13 +44,15 @@ if ($LASTEXITCODE -eq 0) {
 
 On the tested build, the chair path is `mount://re7/models/sm1310_officechair01a_mat_826e05a6a5964740.vmdl`. Names come from the first material label when available, followed by the archive hash. DLC uses separate folders. The spawn menu shows one model per archive path hash, preferring the base game. Repeated copies can supply missing textures and remain available through their original URLs and the editor Asset Browser. A texture example is `mount://re7/textures/7d/7d3c227d5468bb19.vtex`.
 
-## RE7 map sections
+## Load an RE7 map
 
-Open **Sandbox → Spawn menu → Entities → Resident Evil 7 biohazard**. Search for **RE7 Trailer** for a small test or **RE7 Guest House** for the nine-piece interior. Place one section at a time on a large flat area. The thumbnail shows one piece, so allow extra space around the preview. Undo removes the entire section. Large sections such as the Wrecked Ship can take time to load.
+Enable Resident Evil 7 biohazard in Mounts. Open **Maps → Resident Evil 7 biohazard** and choose **RE7 Guest House** to load the interior or **RE7 Trailer** for a smaller test. Start Sandbox with the selected map. Restart s&box after replacing the mount DLL.
 
-These are static prefabs, not standalone entries in the map selector. For example, the Guest House uses `mount://re7/maps/guest_house.prefab`. The importer reads environment references from the local game files, groups known room names and restores their shared coordinates. Each section has its own placement origin. Render triangles supply collision, so small details can snag players. Bring a light for dark interiors.
+The mount registers 18 standalone scenes on the tested RE7 RT installation. Each section loads separately. For example, `mount://re7/maps/guest_house.scene` contains the nine Guest House interior meshes. The basement and exterior are separate maps. The old experimental map prefabs have been removed from Entities.
 
-The first pass covers 18 sections including the Guest House, Main House, Old House, yard, greenhouse, barn, ship and mines. It does not reconstruct placed furniture, doors, lighting, navigation, scripts or spawn points. Alternate timeline meshes and distant proxies are filtered by name. Some variants may be missing or overlap. Other RE Engine games need their own layout rules.
+Each scene restores the environment meshes to their chapter coordinates, adds ambient light and places a player start above a sampled floor. Missing start rooms prevent registration. Collision follows render triangles and can snag on small details. Large scenes such as the Wrecked Ship may take time to load.
+
+These are static environments. Original lighting, placed furniture, interactive doors, navigation, scripts and transitions between areas are still missing. Some variants may overlap or be absent. Other RE Engine games need their own layout and spawn rules.
 
 ## Interactive entities
 

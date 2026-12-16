@@ -10,6 +10,7 @@ namespace REEngine
 	public abstract partial class ReMount
 	{
 		internal virtual string MapSection( string name ) => null;
+		internal virtual (string Room, Vector3 Position)? MapStart( string section ) => null;
 
 		void RegisterMaps( MountContext context, EntityNames names, Dictionary<ulong, ModelLoader> models )
 		{
@@ -26,7 +27,11 @@ namespace REEngine
 				rooms.Add( room );
 			}
 			foreach ( var pair in sections )
-				context.Add( ResourceType.PrefabFile, $"maps/{pair.Key}.prefab", new MapLoader( pair.Key, pair.Value ) );
+			{
+				var start = MapStart( pair.Key );
+				if ( start == null || !pair.Value.Any( r => r.RoomName == start.Value.Room ) ) continue;
+				context.Add( ResourceType.Scene, $"maps/{pair.Key}.scene", new MapLoader( pair.Key, pair.Value, start.Value ) );
+			}
 		}
 
 		// Map collision must leave doorways and interiors open. Keep ordinary prop
@@ -55,71 +60,46 @@ namespace REEngine
 			}
 		}
 
-		internal static Vector3 MapOrigin( Vector3 min, Vector3 max, float previewMinZ ) =>
-			new Vector3( (min.x + max.x) / 2, (min.y + max.y) / 2, min.z - previewMinZ );
-
-		sealed class MapLoader : ResourceLoader<ReMount>
+		sealed class MapLoader : SceneLoader<ReMount>
 		{
 			readonly List<Room> rooms;
-			readonly string title;
-			PrefabFile prefab;
+			readonly (string Room, Vector3 Position) start;
+			public override string Title { get; }
 
-			internal MapLoader( string section, List<Room> rooms )
+			internal MapLoader( string section, List<Room> rooms, (string Room, Vector3 Position) start )
 			{
 				this.rooms = rooms;
-				title = "RE7 " + string.Join( " ", section.Split( '_' ).Select( word => char.ToUpperInvariant( word[0] ) + word.Substring( 1 ) ) );
-				Tags.Add( "map" );
-				Tags.Add( "item" );
+				this.start = start;
+				Title = "RE7 " + string.Join( " ", section.Split( '_' ).Select( word => char.ToUpperInvariant( word[0] ) + word.Substring( 1 ) ) );
 			}
 
-			protected override object Load()
+			protected override void BuildScene()
 			{
-				if ( prefab != null && !prefab.IsError ) return prefab;
-				var pieces = new List<(Room Room, Vector3 Center)>();
-				Vector3 min = default, max = default;
-				float previewMinZ = 0;
 				foreach ( var room in rooms )
 				{
-					try
-					{
-						var mesh = room.Read();
-						if ( pieces.Count == 0 ) previewMinZ = mesh.Min.z;
-						var low = mesh.Center + mesh.Min;
-						var high = mesh.Center + mesh.Max;
-						min = pieces.Count == 0 ? low : Vector3.Min( min, low );
-						max = pieces.Count == 0 ? high : Vector3.Max( max, high );
-						pieces.Add( (room, mesh.Center) );
-					}
+					Vector3 center;
+					try { center = room.Read().Center; }
 					catch ( Exception ex ) when ( ex is IOException || ex is InvalidDataException )
 					{
+						if ( room.RoomName == start.Room ) throw;
 						Log.Warning( $"RE map skipped {room.RoomName}: {ex.Message}" );
+						continue;
 					}
-				}
-				if ( pieces.Count == 0 ) return null;
-				// Sandbox raises the prefab by the preview model’s negative minimum Z.
-				var origin = MapOrigin( min, max, previewMinZ );
-				var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title )
-					.WithMetadata( "Group", Host.Title ).WithMetadata( "PreviewModel", pieces[0].Room.Path );
-				using ( builder.Scope() )
-				{
-					Game.ActiveScene.Enabled = false;
-					var root = new GameObject( true, title );
-					foreach ( var piece in pieces )
-					{
-						var child = new GameObject( root, true, piece.Room.RoomName );
-						child.LocalPosition = piece.Center - origin;
-						child.Components.Create<ModelRenderer>();
-						child.Components.Create<ModelCollider>();
-						child.Components.Create<ReEntityModel>().ModelPath = piece.Room.Path;
-					}
-				}
-				return prefab = builder.Create();
-			}
 
-			protected override void Shutdown()
-			{
-				if ( prefab != null ) PrefabBuilder.Destroy( prefab );
-				prefab = null;
+					// Scene files serialize procedural models without their mount URL.
+					// Resolve each room on startup and restore its original chapter pivot.
+					var piece = new GameObject( true, room.RoomName );
+					piece.LocalPosition = center;
+					piece.Components.Create<ModelRenderer>();
+					piece.Components.Create<ModelCollider>();
+					piece.Components.Create<ReEntityModel>().ModelPath = room.Path;
+				}
+
+				var spawn = new GameObject( true, "Player start" );
+				spawn.LocalPosition = start.Position;
+				spawn.Components.Create<SpawnPoint>();
+				var light = new GameObject( true, "Ambient light" );
+				light.Components.Create<AmbientLight>().Color = new Color( 0.65f, 0.63f, 0.60f );
 			}
 		}
 	}

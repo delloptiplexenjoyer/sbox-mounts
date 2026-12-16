@@ -45,11 +45,10 @@ static class EntityChecks
 			game.MapSection( "c03_gh1flowerroom01" ) != "greenhouse" ||
 			game.MapSection( "c03_ghinsidelow01" ) != null )
 			throw new InvalidDataException( "Map section classification" );
-		var min = new Vector3( -25, -20, -30 );
-		var max = new Vector3( 15, 40, 20 );
-		var origin = ReMount.MapOrigin( min, max, -4 );
-		if ( origin != new Vector3( -5, 10, -26 ) || (min - origin).z + 4 != 0 )
-			throw new InvalidDataException( "Map placement" );
+		var start = game.MapStart( "guest_house" );
+		if ( start == null || game.MapSection( start.Value.Room.ToLowerInvariant() ) != "guest_house" ||
+			game.MapStart( "unknown" ) != null )
+			throw new InvalidDataException( "Invalid scene start" );
 
 		if ( EntityLoader.Classify( "Leather_Backsheet" ) != null ||
 			EntityLoader.Classify( "MedicineCabinet" ) != null ||
