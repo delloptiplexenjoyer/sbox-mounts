@@ -101,7 +101,7 @@ The reader supports one rigid translation track from compatible MOTLIST 524 / MO
 
 ### First-person hands
 
-Sandbox supplies the first-person arms and animation graph. The mount uses an invisible animation driver and connects the visible mounted model to its `hold_R` bone. This uses the same dedicated arm asset as Sandbox’s built-in items. Avatar clothing and custom hands may differ. In third person the model stays attached to the player skeleton. The mount leaves camera position, clipping, body visibility and hand IK to Sandbox.
+Sandbox supplies the first-person arms and animation graph. The mount uses an invisible animation driver and follows the animated position of `hold_R` while keeping the model facing forward in view space. If that bone is missing, the mount tries `hand_R` and then `weapon_root`. The arms stay visible while the mount retries the lookup. This uses the same dedicated arm asset as Sandbox’s built-in items. Avatar clothing and custom hands may differ. In third person the model stays attached to the player skeleton. The mount leaves camera position, clipping, body visibility and hand IK to Sandbox.
 
 Look for `RE first person rig ready` when equipping. If a Sandbox rig is unavailable, the log reports `RE first person fallback` and the camera shows the mounted model alone. RE7 clip data still supplies the estimated palm offset. Native moving pieces continue to use their own tracks.
 

@@ -35,6 +35,15 @@ static class HandChecks
 		var offset = HandRig.GripOffset( center, first.Pivot );
 		Check( (offset + new Vector3( 2, -3, -4 ) - first.Pivot).Length < 0.0001f );
 
+		// A reversed wrist must not flip the offset when the camera turns.
+		var root = new Transform( new Vector3( 100, 20, 30 ), Rotation.FromYaw( 90 ) );
+		var palm = new Vector3( 12, -4, -6 );
+		foreach ( var yaw in new[] { 0f, 90f, 180f } )
+		{
+			var bone = root.ToWorld( new Transform( palm, Rotation.FromYaw( yaw ) ) );
+			Check( (ReHeldModel.ViewPosition( root, bone, offset ) - palm - offset).Length < 0.001f );
+		}
+
 		// Synthetic two-frame rig. Bone 1 inherits the animated root transform.
 		var data = new byte[12288];
 		void Put( int at, int value ) => BitConverter.GetBytes( value ).CopyTo( data, at );

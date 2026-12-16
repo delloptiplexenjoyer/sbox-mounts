@@ -265,22 +265,20 @@ namespace REEngine
 				skeleton.Model = source.Model;
 				skeleton.Animation.Graph = source.Animation.Graph;
 				skeleton.UseAnimGraph = true;
-				skeleton.CreateBoneObjects = true;
-				var anchor = skeleton.GetBoneObject( "hold_R" );
-				if ( anchor == null ) throw new InvalidOperationException( "No hold_R attachment" );
 				var arms = new GameObject( driver, true, "Sandbox arms" ).Components.Create<SkinnedModelRenderer>();
 				arms.RenderType = ModelRenderer.ShadowRenderType.Off;
 				arms.Model = hands;
 				arms.BoneMergeTarget = skeleton;
-				body.SetParent( anchor, false );
-				body.LocalPosition = offset;
-				MuzzleGameObject.SetParent( anchor, false );
-				MuzzleGameObject.LocalPosition = effectOffset;
+				viewBody = body;
+				viewArms = arms;
+				palmOffset = offset;
+				tipOffset = effectOffset;
 				Renderer = skeleton;
 				Sandbox.Internal.GlobalSystemNamespace.Log.Info( $"RE first person rig ready {PosePrefab}" );
 			}
 			catch ( Exception ex )
 			{
+				viewBody = null;
 				Renderer = visible;
 				body.SetParent( GameObject, false );
 				body.LocalPosition = Fallback;
@@ -289,6 +287,33 @@ namespace REEngine
 				if ( driver != null ) driver.Destroy();
 				Sandbox.Internal.GlobalSystemNamespace.Log.Warning( $"RE first person fallback {PosePrefab} {ex.Message}" );
 			}
+		}
+
+		GameObject viewBody;
+		SkinnedModelRenderer viewArms;
+		Vector3 palmOffset, tipOffset;
+
+		// Each rig has its own wrist axes. Only inherit the animated position.
+		// The view root already supplies orientation and the mesh has its axis correction.
+		internal static Vector3 ViewPosition( Transform root, Transform anchor, Vector3 offset ) =>
+			root.ToLocal( anchor ).Position + offset;
+
+		protected override void OnPreRender()
+		{
+			base.OnPreRender();
+			if ( !viewBody.IsValid() || !Renderer.IsValid() || !viewArms.IsValid() ) return;
+
+			// Bone objects may be absent or the graph may still be initializing.
+			// Keep the arms alive and retry on the next rendered frame.
+			if ( !Renderer.TryGetBoneTransform( "hold_R", out var anchor ) &&
+				!Renderer.TryGetBoneTransform( "hand_R", out anchor ) &&
+				!viewArms.TryGetBoneTransform( "hand_R", out anchor ) &&
+				!Renderer.TryGetBoneTransform( "weapon_root", out anchor ) ) return;
+
+			var position = ViewPosition( GameObject.WorldTransform, anchor, palmOffset );
+			if ( position.Length < 0.01f || position.Length > 100f ) return;
+			viewBody.LocalPosition = position;
+			MuzzleGameObject.LocalPosition = position + tipOffset - palmOffset;
 		}
 
 		internal void Play()
